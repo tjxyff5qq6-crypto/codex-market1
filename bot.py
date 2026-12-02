@@ -7,15 +7,8 @@ from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
 from aiogram.types import (
-    Message,
-    CallbackQuery,
-    Update,
-    InlineKeyboardMarkup,
-    InlineKeyboardButton
-)
-from aiogram.webhook.aiohttp_server import (
-    SimpleRequestHandler,
-    setup_application
+    Message, CallbackQuery, Update,
+    InlineKeyboardMarkup, InlineKeyboardButton
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -23,7 +16,8 @@ logging.basicConfig(level=logging.INFO)
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 DATABASE_URL = os.environ["DATABASE_URL"]
 ADMIN_IDS = {
-    int(x) for x in os.getenv("ADMIN_IDS", "").split(",")
+    int(x.strip())
+    for x in os.getenv("ADMIN_IDS", "").split(",")
     if x.strip()
 }
 WEBHOOK_SECRET = os.environ["WEBHOOK_SECRET"]
@@ -37,7 +31,7 @@ pool = None
 PRODUCTS = {
     "chatgpt": {
         "name": "ChatGPT Plus",
-        "description": "Официальные варианты подписки и доступа."
+        "description": "Информация об официальных вариантах доступа."
     },
     "claude": {
         "name": "Claude Code",
@@ -45,9 +39,20 @@ PRODUCTS = {
     },
     "telegram": {
         "name": "Telegram Premium",
-        "description": "Официальные варианты подписки или подарка."
+        "description": "Информация об официальной подписке."
     }
 }
+
+STATUSES = {
+    "new": "Новый",
+    "processing": "В обработке",
+    "ready": "Готов",
+    "done": "Выполнен",
+    "cancelled": "Отменён"
+}
+
+support_users = set()
+delivery_wait = set()
 
 
 def main_keyboard():
@@ -61,8 +66,21 @@ def main_keyboard():
             callback_data="orders"
         )],
         [InlineKeyboardButton(
+            text="💬 Поддержка",
+            callback_data="support"
+        )],
+        [InlineKeyboardButton(
             text="ℹ️ Помощь",
             callback_data="help"
+        )]
+    ])
+
+
+def back_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="⬅️ Главное меню",
+            callback_data="home"
         )]
     ])
 
@@ -70,10 +88,10 @@ def main_keyboard():
 def catalog_keyboard():
     buttons = []
 
-    for key, product in PRODUCTS.items():
+    for key, item in PRODUCTS.items():
         buttons.append([
             InlineKeyboardButton(
-                text=product["name"],
+                text=item["name"],
                 callback_data=f"product:{key}"
             )
         ])
@@ -88,9 +106,25 @@ def catalog_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
+def admin_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="📦 Все заказы",
+            callback_data="admin_orders"
+        )],
+        [InlineKeyboardButton(
+            text="📊 Статистика",
+            callback_data="admin_stats"
+        )],
+        [InlineKeyboardButton(
+            text="⬅️ Главное меню",
+            callback_data="home"
+        )]
+    ])
+
+
 async def init_db():
     global pool
-
     pool = await asyncpg.create_pool(DATABASE_URL)
 
     async with pool.acquire() as conn:
@@ -100,19 +134,37 @@ async def init_db():
                 user_id BIGINT NOT NULL,
                 product_key TEXT NOT NULL,
                 product_name TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending',
+                status TEXT NOT NULL DEFAULT 'new',
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                updated_at TIMESTAMPTZ DEFAULT NOW(),
+                delivery_note TEXT
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS support_message_links (
+                admin_message_id BIGINT PRIMARY KEY,
+                user_id BIGINT NOT NULL,
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
 
 
+async def notify_admins(text):
+    for admin_id in ADMIN_IDS:
+        try:
+            await bot.send_message(admin_id, text)
+        except Exception:
+            logging.exception("Ошибка уведомления администратора")
+
+
 @dp.message(CommandStart())
 async def start(message: Message):
+    support_users.discard(message.from_user.id)
+
     await message.answer(
         "👋 Добро пожаловать в Digital Store AI!\n\n"
-        "Здесь можно посмотреть каталог и оформить "
-        "тестовый заказ.\n\n"
-        "Платежи пока отключены.",
+        "Выбери нужный раздел:",
         reply_markup=main_keyboard()
     )
 
@@ -123,49 +175,47 @@ async def admin(message: Message):
         await message.answer("Нет доступа.")
         return
 
-    async with pool.acquire() as conn:
-        count = await conn.fetchval(
-            "SELECT COUNT(*) FROM store_orders"
-        )
-
     await message.answer(
-        f"⚙️ Панель администратора\n\n"
-        f"Всего заказов: {count}"
+        "⚙️ Панель администратора",
+        reply_markup=admin_keyboard()
     )
 
 
 @dp.callback_query(F.data == "home")
 async def home(callback: CallbackQuery):
+    await callback.answer()
+    support_users.discard(callback.from_user.id)
+
     await callback.message.edit_text(
         "🏠 Главное меню Digital Store AI",
         reply_markup=main_keyboard()
     )
-    await callback.answer()
 
 
 @dp.callback_query(F.data == "catalog")
 async def catalog(callback: CallbackQuery):
+    await callback.answer()
+
     await callback.message.edit_text(
-        "🛍 Каталог Digital Store AI\n\n"
-        "Выбери интересующий товар:",
+        "🛍 Каталог товаров\n\nВыбери товар:",
         reply_markup=catalog_keyboard()
     )
-    await callback.answer()
 
 
 @dp.callback_query(F.data.startswith("product:"))
 async def product(callback: CallbackQuery):
+    await callback.answer()
+
     key = callback.data.split(":", 1)[1]
 
     if key not in PRODUCTS:
-        await callback.answer("Товар не найден.")
         return
 
     item = PRODUCTS[key]
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text="📝 Оформить тестовый заказ",
+            text="📝 Создать тестовый заказ",
             callback_data=f"order:{key}"
         )],
         [InlineKeyboardButton(
@@ -177,19 +227,18 @@ async def product(callback: CallbackQuery):
     await callback.message.edit_text(
         f"📦 {item['name']}\n\n"
         f"{item['description']}\n\n"
-        "Стоимость и оплата пока не настроены. "
-        "Можно оформить только тестовый заказ.",
+        "Заказ будет тестовым. Оплата отключена.",
         reply_markup=keyboard
     )
-    await callback.answer()
 
 
 @dp.callback_query(F.data.startswith("order:"))
 async def create_order(callback: CallbackQuery):
+    await callback.answer()
+
     key = callback.data.split(":", 1)[1]
 
     if key not in PRODUCTS:
-        await callback.answer("Товар не найден.")
         return
 
     item = PRODUCTS[key]
@@ -206,26 +255,22 @@ async def create_order(callback: CallbackQuery):
     await callback.message.edit_text(
         f"✅ Тестовый заказ №{order_id} создан!\n\n"
         f"Товар: {item['name']}\n"
-        "Статус: ожидает проверки администратора.\n"
-        "Оплата не производилась."
+        "Статус: Новый.\n"
+        "Оплата не производилась.",
+        reply_markup=back_keyboard()
     )
 
-    for admin_id in ADMIN_IDS:
-        try:
-            await bot.send_message(
-                admin_id,
-                f"📦 Новый тестовый заказ №{order_id}\n"
-                f"Товар: {item['name']}\n"
-                f"Пользователь: {callback.from_user.id}"
-            )
-        except Exception:
-            logging.exception("Не удалось уведомить администратора")
-
-    await callback.answer("Тестовый заказ создан!")
+    await notify_admins(
+        f"📦 Новый тестовый заказ №{order_id}\n"
+        f"Товар: {item['name']}\n"
+        f"Покупатель: {callback.from_user.id}"
+    )
 
 
 @dp.callback_query(F.data == "orders")
 async def orders(callback: CallbackQuery):
+    await callback.answer()
+
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
             SELECT id, product_name, status
@@ -239,42 +284,371 @@ async def orders(callback: CallbackQuery):
         result = "У тебя пока нет заказов."
     else:
         result = "📦 Твои последние заказы:\n\n"
+
         for row in rows:
+            status = STATUSES.get(
+                row["status"], row["status"]
+            )
             result += (
                 f"№{row['id']} — {row['product_name']}\n"
-                f"Статус: {row['status']}\n\n"
+                f"Статус: {status}\n\n"
             )
 
     await callback.message.edit_text(
         result,
+        reply_markup=back_keyboard()
+    )
+
+
+@dp.callback_query(F.data == "support")
+async def support(callback: CallbackQuery):
+    await callback.answer()
+    support_users.add(callback.from_user.id)
+
+    await callback.message.edit_text(
+        "💬 Поддержка Digital Store AI\n\n"
+        "Напиши сюда своё сообщение. "
+        "Оно будет отправлено администраторам.\n\n"
+        "Чтобы выйти из чата, нажми кнопку ниже.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(
-                text="⬅️ Назад",
+                text="Закончить чат",
+                callback_data="support_end"
+            )],
+            [InlineKeyboardButton(
+                text="⬅️ Главное меню",
                 callback_data="home"
             )]
         ])
     )
+
+
+@dp.callback_query(F.data == "support_end")
+async def support_end(callback: CallbackQuery):
     await callback.answer()
+    support_users.discard(callback.from_user.id)
+
+    await callback.message.edit_text(
+        "Чат с поддержкой завершён.",
+        reply_markup=back_keyboard()
+    )
 
 
 @dp.callback_query(F.data == "help")
 async def help_menu(callback: CallbackQuery):
+    await callback.answer()
+
     await callback.message.edit_text(
         "ℹ️ Помощь\n\n"
-        "Выбери товар в каталоге и создай тестовый заказ.\n"
-        "Если возникнут вопросы, напиши администратору.",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(
-                text="⬅️ Назад",
-                callback_data="home"
-            )]
-        ])
+        "Выбери товар в каталоге или напиши "
+        "в поддержку, если возник вопрос.",
+        reply_markup=back_keyboard()
     )
+
+
+@dp.callback_query(F.data == "admin_orders")
+async def admin_orders(callback: CallbackQuery):
     await callback.answer()
+
+    if callback.from_user.id not in ADMIN_IDS:
+        return
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, product_name, status
+            FROM store_orders
+            ORDER BY id DESC
+            LIMIT 15
+        """)
+
+    if not rows:
+        await callback.message.edit_text(
+            "Заказов пока нет.",
+            reply_markup=admin_keyboard()
+        )
+        return
+
+    await callback.message.edit_text(
+        "📦 Последние заказы:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"№{r['id']} — {STATUSES.get(r['status'], r['status'])}",
+                    callback_data=f"admin_order:{r['id']}"
+                )
+            ]
+            for r in rows
+        ] + [[
+            InlineKeyboardButton(
+                text="⬅️ Назад",
+                callback_data="admin_home"
+            )
+        ]])
+    )
+
+
+@dp.callback_query(F.data == "admin_home")
+async def admin_home(callback: CallbackQuery):
+    await callback.answer()
+
+    if callback.from_user.id not in ADMIN_IDS:
+        return
+
+    await callback.message.edit_text(
+        "⚙️ Панель администратора",
+        reply_markup=admin_keyboard()
+    )
+
+
+@dp.callback_query(F.data == "admin_stats")
+async def admin_stats(callback: CallbackQuery):
+    await callback.answer()
+
+    if callback.from_user.id not in ADMIN_IDS:
+        return
+
+    async with pool.acquire() as conn:
+        total = await conn.fetchval(
+            "SELECT COUNT(*) FROM store_orders"
+        )
+        new = await conn.fetchval(
+            "SELECT COUNT(*) FROM store_orders WHERE status='new'"
+        )
+        done = await conn.fetchval(
+            "SELECT COUNT(*) FROM store_orders WHERE status='done'"
+        )
+
+    await callback.message.edit_text(
+        f"📊 Статистика\n\n"
+        f"Всего заказов: {total}\n"
+        f"Новых: {new}\n"
+        f"Выполнено: {done}",
+        reply_markup=admin_keyboard()
+    )
+
+
+@dp.callback_query(F.data.startswith("admin_order:"))
+async def admin_order(callback: CallbackQuery):
+    await callback.answer()
+
+    if callback.from_user.id not in ADMIN_IDS:
+        return
+
+    order_id = int(callback.data.split(":")[1])
+
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("""
+            SELECT *
+            FROM store_orders
+            WHERE id = $1
+        """, order_id)
+
+    if not row:
+        await callback.message.answer("Заказ не найден.")
+        return
+
+    status = STATUSES.get(row["status"], row["status"])
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="🕒 В обработке",
+            callback_data=f"status:{order_id}:processing"
+        )],
+        [InlineKeyboardButton(
+            text="📦 Готов",
+            callback_data=f"status:{order_id}:ready"
+        )],
+        [InlineKeyboardButton(
+            text="✅ Выполнен",
+            callback_data=f"status:{order_id}:done"
+        )],
+        [InlineKeyboardButton(
+            text="❌ Отменён",
+            callback_data=f"status:{order_id}:cancelled"
+        )],
+        [InlineKeyboardButton(
+            text="✉️ Выдать сообщение покупателю",
+            callback_data=f"deliver:{order_id}"
+        )],
+        [InlineKeyboardButton(
+            text="⬅️ К заказам",
+            callback_data="admin_orders"
+        )]
+    ])
+
+    await callback.message.edit_text(
+        f"📦 Заказ №{order_id}\n\n"
+        f"Товар: {row['product_name']}\n"
+        f"Покупатель: {row['user_id']}\n"
+        f"Статус: {status}\n"
+        f"Сообщение: {row['delivery_note'] or 'Нет'}",
+        reply_markup=keyboard
+    )
+
+
+@dp.callback_query(F.data.startswith("status:"))
+async def change_status(callback: CallbackQuery):
+    await callback.answer()
+
+    if callback.from_user.id not in ADMIN_IDS:
+        return
+
+    _, order_id, new_status = callback.data.split(":")
+
+    if new_status not in STATUSES:
+        return
+
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("""
+            UPDATE store_orders
+            SET status = $1, updated_at = NOW()
+            WHERE id = $2
+            RETURNING user_id, product_name
+        """, new_status, int(order_id))
+
+    if row:
+        try:
+            await bot.send_message(
+                row["user_id"],
+                f"📦 Обновление заказа №{order_id}\n\n"
+                f"Товар: {row['product_name']}\n"
+                f"Новый статус: {STATUSES[new_status]}"
+            )
+        except Exception:
+            logging.exception("Не удалось уведомить покупателя")
+
+    await callback.message.answer(
+        f"Статус заказа №{order_id} изменён."
+    )
+
+
+@dp.callback_query(F.data.startswith("deliver:"))
+async def deliver_start(callback: CallbackQuery):
+    await callback.answer()
+
+    if callback.from_user.id not in ADMIN_IDS:
+        return
+
+    order_id = int(callback.data.split(":")[1])
+    delivery_wait.add(callback.from_user.id)
+
+    await callback.message.answer(
+        f"Напиши сообщение для покупателя по заказу №{order_id}.\n"
+        "Следующее текстовое сообщение будет отправлено покупателю.\n"
+        "Для отмены напиши /cancel_delivery"
+    )
+
+    delivery_wait.discard(callback.from_user.id)
+    delivery_wait.add(callback.from_user.id)
+    # Сохраняем номер заказа для следующего сообщения
+    delivery_wait_order[callback.from_user.id] = order_id
+
+
+delivery_wait_order = {}
+
+
+@dp.message(Command("cancel_delivery"))
+async def cancel_delivery(message: Message):
+    delivery_wait.discard(message.from_user.id)
+    delivery_wait_order.pop(message.from_user.id, None)
+    await message.answer("Выдача отменена.")
 
 
 @dp.message()
-async def other_messages(message: Message):
+async def handle_text(message: Message):
+    user_id = message.from_user.id
+    text_value = message.text or ""
+
+    if user_id in ADMIN_IDS and user_id in delivery_wait:
+        order_id = delivery_wait_order.pop(user_id, None)
+        delivery_wait.discard(user_id)
+
+        if order_id is None:
+            await message.answer("Заказ не найден.")
+            return
+
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow("""
+                UPDATE store_orders
+                SET delivery_note = $1,
+                    status = 'ready',
+                    updated_at = NOW()
+                WHERE id = $2
+                RETURNING user_id, product_name
+            """, text_value, order_id)
+
+        if row:
+            await bot.send_message(
+                row["user_id"],
+                f"📦 Сообщение по заказу №{order_id}\n\n"
+                f"{text_value}"
+            )
+            await message.answer("Сообщение отправлено покупателю.")
+        else:
+            await message.answer("Заказ не найден.")
+        return
+
+    # Ответ администратора на сообщение покупателя
+    if user_id in ADMIN_IDS and message.reply_to_message:
+        replied_id = message.reply_to_message.message_id
+
+        async with pool.acquire() as conn:
+            target_user = await conn.fetchval("""
+                SELECT user_id
+                FROM support_message_links
+                WHERE admin_message_id = $1
+            """, replied_id)
+
+        if target_user:
+            try:
+                await bot.send_message(
+                    target_user,
+                    f"💬 Ответ поддержки:\n\n{text_value}"
+                )
+                await message.answer("Ответ отправлен.")
+            except Exception:
+                await message.answer("Не удалось отправить сообщение.")
+            return
+
+    # Сообщение покупателя в поддержку
+    if user_id in support_users:
+        if not text_value.strip():
+            await message.answer("Пока поддерживаются только текстовые сообщения.")
+            return
+
+        sent = 0
+
+        for admin_id in ADMIN_IDS:
+            try:
+                admin_message = await bot.send_message(
+                    admin_id,
+                    f"💬 Сообщение в поддержку\n"
+                    f"Покупатель: {user_id}\n\n"
+                    f"{text_value}\n\n"
+                    "Чтобы ответить, используй функцию «Ответить» "
+                    "на это сообщение."
+                )
+
+                async with pool.acquire() as conn:
+                    await conn.execute("""
+                        INSERT INTO support_message_links (
+                            admin_message_id, user_id
+                        )
+                        VALUES ($1, $2)
+                        ON CONFLICT (admin_message_id)
+                        DO UPDATE SET user_id = EXCLUDED.user_id
+                    """, admin_message.message_id, user_id)
+
+                sent += 1
+            except Exception:
+                logging.exception("Ошибка отправки сообщения поддержки")
+
+        if sent:
+            await message.answer("✅ Сообщение отправлено поддержке.")
+        else:
+            await message.answer("Не удалось отправить сообщение. Попробуй позже.")
+        return
+
     await message.answer(
         "Используй кнопки меню или команду /start."
     )
@@ -302,20 +676,13 @@ async def on_shutdown(app):
 
 
 async def telegram_webhook(request):
-    if (
-        request.headers.get(
-            "X-Telegram-Bot-Api-Secret-Token"
-        ) != WEBHOOK_SECRET
-    ):
+    if request.headers.get(
+        "X-Telegram-Bot-Api-Secret-Token"
+    ) != WEBHOOK_SECRET:
         raise web.HTTPUnauthorized()
 
     data = await request.json()
-
-    update = Update.model_validate(
-        data,
-        context={"bot": bot}
-    )
-
+    update = Update.model_validate(data, context={"bot": bot})
     await dp.feed_update(bot, update)
 
     return web.Response(text="OK")
@@ -332,8 +699,4 @@ app.on_startup.append(on_startup)
 app.on_shutdown.append(on_shutdown)
 
 if __name__ == "__main__":
-    web.run_app(
-        app,
-        host="0.0.0.0",
-        port=PORT
-    )
+    web.run_app(app, host="0.0.0.0", port=PORT)
