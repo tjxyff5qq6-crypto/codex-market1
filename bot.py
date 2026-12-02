@@ -32,6 +32,7 @@ pool = None
 PRODUCTS = {
     "chatgpt": {
         "name": "ChatGPT Plus",
+        "image": "images/chatgpt_plus.png",
         "description": (
             "🤖 ChatGPT Plus\n\n"
             "Узнайте об официальных возможностях ChatGPT.\n\n"
@@ -43,6 +44,7 @@ PRODUCTS = {
     },
     "claude": {
         "name": "Claude Code",
+        "image": "images/claude_code.png",
         "description": (
             "🧠 Claude Code\n\n"
             "ИИ-помощник для работы с программным кодом.\n\n"
@@ -54,6 +56,7 @@ PRODUCTS = {
     },
     "telegram": {
         "name": "Telegram Premium",
+        "image": "images/telegram_premium.png",
         "description": (
             "⭐ Telegram Premium\n\n"
             "Дополнительные возможности Telegram.\n\n"
@@ -243,6 +246,7 @@ async def catalog(callback: CallbackQuery):
     )
 
 
+
 @dp.callback_query(F.data.startswith("product:"))
 async def product(callback: CallbackQuery):
     await callback.answer()
@@ -265,12 +269,26 @@ async def product(callback: CallbackQuery):
         )]
     ])
 
-    await callback.message.edit_text(
+    caption = (
         f"📦 {item['name']}\n\n"
         f"{item['description']}\n\n"
-        "Заказ будет тестовым. Оплата отключена.",
-        reply_markup=keyboard
+        "Заказ будет тестовым. Оплата отключена."
     )
+
+    try:
+        from aiogram.types import FSInputFile
+        photo = FSInputFile(item["image"])
+
+        await callback.message.answer_photo(
+            photo=photo,
+            caption=caption,
+            reply_markup=keyboard
+        )
+    except Exception:
+        await callback.message.answer(
+            caption,
+            reply_markup=keyboard
+        )
 
 
 @dp.callback_query(F.data.startswith("order:"))
