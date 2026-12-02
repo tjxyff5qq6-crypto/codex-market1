@@ -444,6 +444,49 @@ async def admin_stats(callback: CallbackQuery):
         reply_markup=admin_keyboard()
     )
 
+@dp.callback_query(F.data == "admin_settings")
+async def admin_settings(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.")
+        return
+
+    await callback.answer()
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT setting_key, setting_value
+            FROM store_settings
+        """)
+
+    settings = {
+        row["setting_key"]: row["setting_value"]
+        for row in rows
+    }
+
+    store_name = settings.get("store_name", "Digital Store AI")
+    welcome = settings.get("welcome_text", "Добро пожаловать!")
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="✏️ Изменить название",
+            callback_data="setting_name"
+        )],
+        [InlineKeyboardButton(
+            text="✏️ Изменить приветствие",
+            callback_data="setting_welcome"
+        )],
+        [InlineKeyboardButton(
+            text="⬅️ Назад",
+            callback_data="admin_home"
+        )]
+    ])
+
+    await callback.message.edit_text(
+        f"⚙️ Настройки магазина\n\n"
+        f"Название: {store_name}\n"
+        f"Приветствие: {welcome}",
+        reply_markup=keyboard
+    )
 
 @dp.callback_query(F.data.startswith("admin_order:"))
 async def admin_order(callback: CallbackQuery):
