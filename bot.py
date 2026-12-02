@@ -488,10 +488,11 @@ async def admin_order(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("status:"))
 async def change_status(callback: CallbackQuery):
-    await callback.answer()
-
     if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.")
         return
+
+    await callback.answer()
 
     _, order_id, new_status = callback.data.split(":")
 
@@ -499,12 +500,21 @@ async def change_status(callback: CallbackQuery):
         return
 
     async with pool.acquire() as conn:
-        row = await conn.fetchrow("""
-            UPDATE store_orders
-            SET status = $1, updated_at = NOW()
-            WHERE id = $2
-            RETURNING user_id, product_name
-        """, new_status, int(order_id))
+        async with conn.transaction():
+            row = await conn.fetchrow("""
+                UPDATE store_orders
+                SET status = $1, updated_at = NOW()
+                WHERE id = $2
+                RETURNING user_id, product_name
+            """, new_status, int(order_id))
+
+            if row:
+                await conn.execute("""
+                    INSERT INTO store_order_status_history (
+                        order_id, status
+                    )
+                    VALUES ($1, $2)
+                """, int(order_id), new_status)
 
     if row:
         try:
@@ -517,10 +527,12 @@ async def change_status(callback: CallbackQuery):
         except Exception:
             logging.exception("Не удалось уведомить покупателя")
 
-    await callback.message.answer(
-        f"Статус заказа №{order_id} изменён."
+        await callback.message.answer(
+            f"✅ Статус заказа №{order_id} изменён."
+        )
+    else:
+        await callback.message.answer("Заказ не найден.")
     )
-
 
 @dp.callback_query(F.data.startswith("deliver:"))
 async def deliver_start(callback: CallbackQuery):
