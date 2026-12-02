@@ -1,4 +1,0 @@
-aiogram>=3.7,<4
-anthropic>=0.40
-aiohttp>=3.9
-asyncpg>=0.29
