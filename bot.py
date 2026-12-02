@@ -108,18 +108,36 @@ def catalog_keyboard():
 
 def admin_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(
-            text="📦 Все заказы",
-            callback_data="admin_orders"
-        )],
-        [InlineKeyboardButton(
-            text="📊 Статистика",
-            callback_data="admin_stats"
-        )],
-        [InlineKeyboardButton(
-            text="⬅️ Главное меню",
-            callback_data="home"
-        )]
+        [
+            InlineKeyboardButton(
+                text="📦 Все заказы",
+                callback_data="admin_orders"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="📊 Статистика",
+                callback_data="admin_stats"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="⭐ Отзывы",
+                callback_data="admin_reviews"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="⚙️ Настройки магазина",
+                callback_data="admin_settings"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="💾 Резервное копирование",
+                callback_data="admin_backup"
+            )
+        ]
     ])
 
 
