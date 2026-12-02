@@ -533,7 +533,6 @@ async def change_status(callback: CallbackQuery):
     else:
         await callback.message.answer("Заказ не найден.")
 
-)
 
 @dp.callback_query(F.data.startswith("deliver:"))
 async def deliver_start(callback: CallbackQuery):
