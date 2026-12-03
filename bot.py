@@ -517,9 +517,7 @@ async def successful_payment(message: Message):
                     raise ValueError(f"Заказ №{order_id} не найден")
 
                 if order["user_id"] != message.from_user.id:
-                    raise ValueError(
-                        f"Пользователь не совпадает с заказом №{order_id}"
-                    )
+                    raise ValueError(f"Пользователь не совпадает с заказом №{order_id}")
 
                 key = order["product_key"]
 
@@ -541,18 +539,18 @@ async def successful_payment(message: Message):
                         f"Нет ID платежа для заказа №{order_id}"
                     )
 
-                if order["status"] != "new":
-    if order["payment_charge_id"] == payment.telegram_payment_charge_id:
-        logging.warning(
-            "Повторное событие оплаты заказа №%s",
-            order_id
-        )
-        return
+                                if order["status"] != "new":
+                    if order["payment_charge_id"] == payment.telegram_payment_charge_id:
+                        logging.warning(
+                            "Повторное событие оплаты заказа №%s",
+                            order_id
+                        )
+                        return
 
-    raise ValueError(
-        f"Заказ №{order_id} уже обработан, "
-        "но получен другой платёж"
-    )
+                    raise ValueError(
+                        f"Заказ №{order_id} уже обработан, "
+                        "но получен другой платёж"
+                    )
 
                 await conn.execute("""
                     UPDATE store_orders
