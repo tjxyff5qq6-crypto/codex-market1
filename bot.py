@@ -8,10 +8,13 @@ import time
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
+
 from aiogram.types import (
     Message, CallbackQuery, Update,
-    InlineKeyboardMarkup, InlineKeyboardButton
+    InlineKeyboardMarkup, InlineKeyboardButton,
+    LabeledPrice, PreCheckoutQuery
 )
+
 
 logging.basicConfig(level=logging.INFO)
 
@@ -31,9 +34,11 @@ dp = Dispatcher()
 pool = None
 
 
+
 PRODUCTS = {
     "chatgpt": {
         "name": "ChatGPT Plus",
+        "price": 450,
         "image": "images/chatgpt_plus.png",
         "description": (
             "🤖 ChatGPT Plus\n\n"
@@ -46,6 +51,7 @@ PRODUCTS = {
     },
     "claude": {
         "name": "Claude Code",
+        "price": 500,
         "image": "images/claude_code.png",
         "description": (
             "🧠 Claude Code\n\n"
@@ -58,6 +64,7 @@ PRODUCTS = {
     },
     "telegram": {
         "name": "Telegram Premium",
+        "price": 600,
         "image": "images/telegram_premium.png",
         "description": (
             "⭐ Telegram Premium\n\n"
@@ -69,6 +76,7 @@ PRODUCTS = {
         )
     }
 }
+
 
 STATUSES = {
 
@@ -174,6 +182,7 @@ def admin_keyboard():
     ])
 
 
+
 async def init_db():
     global pool
     pool = await asyncpg.create_pool(DATABASE_URL)
@@ -190,6 +199,16 @@ async def init_db():
                 updated_at TIMESTAMPTZ DEFAULT NOW(),
                 delivery_note TEXT
             )
+        """)
+
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS payment_charge_id TEXT
+        """)
+
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ
         """)
 
         await conn.execute("""
@@ -215,6 +234,7 @@ async def init_db():
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
+
 
 
 async def notify_admins(text):
