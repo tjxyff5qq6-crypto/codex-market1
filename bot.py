@@ -291,7 +291,10 @@ async def home(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "catalog")
 async def catalog(callback: CallbackQuery):
-    await callback.answer()
+    try:
+        await callback.answer()
+    except TelegramBadRequest as error:
+        logging.warning("Не удалось ответить на callback каталога: %s", error)
 
     await callback.message.edit_text(
         "🛍 Каталог товаров\n\nВыбери товар:",
