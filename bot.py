@@ -479,6 +479,8 @@ async def successful_payment(message: Message):
             key = order["product_key"]
 
             if key not in PRODUCTS:
+                logging.error("Неизвестный товар в заказе №%s", order_id)
+                return
 
 @dp.message(F.successful_payment)
 async def successful_payment(message: Message):
