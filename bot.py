@@ -41,6 +41,7 @@ PRODUCTS = {
     "chatgpt": {
         "name": "ChatGPT Plus",
         "price": 450,
+        "rub_price": 450,
         "image": "images/chatgpt_plus.png",
         "description": (
             "🤖 ChatGPT Plus\n\n"
@@ -54,6 +55,7 @@ PRODUCTS = {
     "claude": {
         "name": "Claude Code",
         "price": 500,
+        "rub_price": 500,
         "image": "images/claude_code.png",
         "description": (
             "🧠 Claude Code\n\n"
@@ -67,6 +69,7 @@ PRODUCTS = {
     "telegram": {
         "name": "Telegram Premium",
         "price": 600,
+        "rub_price": 600,
         "image": "images/telegram_premium.png",
         "description": (
             "⭐ Telegram Premium\n\n"
