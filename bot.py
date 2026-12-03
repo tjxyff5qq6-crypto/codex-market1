@@ -79,6 +79,7 @@ STATUSES = {
 
 support_users = set()
 delivery_wait = set()
+review_wait = {}
 
 
 def main_keyboard():
@@ -429,6 +430,96 @@ async def admin_reviews(callback: CallbackQuery):
         reply_markup=back_keyboard()
     )
 
+@dp.callback_query(F.data.startswith("review:"))
+async def review_start(callback: CallbackQuery):
+    await callback.answer()
+
+    order_id = int(callback.data.split(":")[1])
+
+    async with pool.acquire() as conn:
+        order = await conn.fetchrow("""
+            SELECT id, product_key, product_name, status
+            FROM store_orders
+            WHERE id = $1 AND user_id = $2
+        """, order_id, callback.from_user.id)
+
+        if not order or order["status"] != "done":
+            await callback.message.answer(
+                "Оставить отзыв можно только на выполненный заказ."
+            )
+            return
+
+        existing = await conn.fetchval("""
+            SELECT id FROM reviews
+            WHERE order_id = $1
+        """, order_id)
+
+    if existing:
+        await callback.message.answer(
+            "Ты уже оставил отзыв на этот заказ."
+        )
+        return
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text=f"{rating} ⭐",
+                callback_data=f"review_rate:{order_id}:{rating}"
+            )
+        ]
+        for rating in range(1, 6)
+    ])
+
+    await callback.message.answer(
+        f"⭐ Оцени товар: {order['product_name']}\n\n"
+        "Выбери оценку от 1 до 5 звёзд:",
+        reply_markup=keyboard
+    )
+
+@dp.callback_query(F.data.startswith("review_rate:"))
+async def review_rate(callback: CallbackQuery):
+    await callback.answer()
+
+    _, order_id, rating = callback.data.split(":")
+    order_id = int(order_id)
+    rating = int(rating)
+
+    if rating < 1 or rating > 5:
+        return
+
+    async with pool.acquire() as conn:
+        order = await conn.fetchrow("""
+            SELECT id, product_key, product_name, status
+            FROM store_orders
+            WHERE id = $1 AND user_id = $2
+        """, order_id, callback.from_user.id)
+
+        if not order or order["status"] != "done":
+            await callback.message.answer(
+                "Заказ не найден или ещё не выполнен."
+            )
+            return
+
+        existing = await conn.fetchval("""
+            SELECT id FROM reviews
+            WHERE order_id = $1
+        """, order_id)
+
+    if existing:
+        await callback.message.answer(
+            "Ты уже оставил отзыв на этот заказ."
+        )
+        return
+
+    review_wait[callback.from_user.id] = {
+        "order_id": order_id,
+        "rating": rating
+    }
+
+    await callback.message.answer(
+        f"Ты поставил {'⭐' * rating}\n\n"
+        "Теперь напиши комментарий к товару."
+    )
 
 @dp.callback_query(F.data == "support")
 async def support(callback: CallbackQuery):
@@ -794,7 +885,61 @@ async def handle_text(message: Message):
             except Exception:
                 await message.answer("Не удалось отправить сообщение.")
             return
+    if user_id in review_wait:
+        comment = text_value.strip()
 
+        if not comment:
+            await message.answer("Напиши текстовый комментарий.")
+            return
+
+        if len(comment) > 1000:
+            await message.answer(
+                "Комментарий слишком длинный. Максимум 1000 символов."
+            )
+            return
+
+        review_data = review_wait[user_id]
+
+        async with pool.acquire() as conn:
+            order = await conn.fetchrow("""
+                SELECT id, product_key, product_name
+                FROM store_orders
+                WHERE id = $1 AND user_id = $2
+                  AND status = 'done'
+            """, review_data["order_id"], user_id)
+
+            if not order:
+                review_wait.pop(user_id, None)
+                await message.answer(
+                    "Заказ не найден или ещё не выполнен."
+                )
+                return
+
+            review_id = await conn.fetchval("""
+                INSERT INTO reviews (
+                    order_id, user_id, product_key,
+                    product_name, rating, comment
+                )
+                VALUES ($1, $2, $3, $4, $5, $6)
+                ON CONFLICT (order_id) DO NOTHING
+                RETURNING id
+            """,
+                order["id"],
+                user_id,
+                order["product_key"],
+                order["product_name"],
+                review_data["rating"],
+                comment
+            )
+
+        review_wait.pop(user_id, None)
+
+        if review_id:
+            await message.answer("⭐ Спасибо! Твой отзыв сохранён.")
+        else:
+            await message.answer("Ты уже оставил отзыв на этот заказ.")
+
+        return
     # Сообщение покупателя в поддержку
     if user_id in support_users:
         if not text_value.strip():
