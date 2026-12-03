@@ -355,6 +355,8 @@ async def orders(callback: CallbackQuery):
             LIMIT 10
         """, callback.from_user.id)
 
+    keyboard = []
+
     if not rows:
         result = "У тебя пока нет заказов."
     else:
@@ -364,14 +366,32 @@ async def orders(callback: CallbackQuery):
             status = STATUSES.get(
                 row["status"], row["status"]
             )
+
             result += (
                 f"№{row['id']} — {row['product_name']}\n"
                 f"Статус: {status}\n\n"
             )
 
+            if row["status"] == "done":
+                keyboard.append([
+                    InlineKeyboardButton(
+                        text=f"⭐ Отзыв на заказ №{row['id']}",
+                        callback_data=f"review:{row['id']}"
+                    )
+                ])
+
+    keyboard.append([
+        InlineKeyboardButton(
+            text="⬅️ Главное меню",
+            callback_data="home"
+        )
+    ])
+
     await callback.message.edit_text(
         result,
-        reply_markup=back_keyboard()
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=keyboard
+        )
     )
 
 @dp.callback_query(F.data == "admin_reviews")
