@@ -193,6 +193,22 @@ async def init_db():
             )
         """)
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS reviews (
+                id BIGSERIAL PRIMARY KEY,
+                order_id BIGINT UNIQUE NOT NULL
+                    REFERENCES store_orders(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL,
+                product_key TEXT NOT NULL,
+                product_name TEXT NOT NULL,
+                rating INTEGER NOT NULL
+                    CHECK (rating BETWEEN 1 AND 5),
+                comment TEXT,
+                is_published BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
 
 async def notify_admins(text):
     for admin_id in ADMIN_IDS:
