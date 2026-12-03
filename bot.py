@@ -2,6 +2,7 @@
 import os
 import logging
 import asyncpg
+import time
 
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
@@ -1121,7 +1122,17 @@ async def telegram_webhook(request):
 
     data = await request.json()
     update = Update.model_validate(data, context={"bot": bot})
+
+    start_time = time.monotonic()
+
     await dp.feed_update(bot, update)
+
+    duration = time.monotonic() - start_time
+    logging.info(
+        "UPDATE %s обработан за %.2f сек.",
+        update.update_id,
+        duration
+    )
 
     return web.Response(text="OK")
 
