@@ -93,6 +93,10 @@ def main_keyboard():
             callback_data="orders"
         )],
         [InlineKeyboardButton(
+            text="⭐ Отзывы покупателей",
+            callback_data="public_reviews"
+        )],
+        [InlineKeyboardButton(
             text="💬 Поддержка",
             callback_data="support"
         )],
@@ -593,6 +597,36 @@ async def review_rate(callback: CallbackQuery):
     await callback.message.answer(
         f"Ты поставил {'⭐' * rating}\n\n"
         "Теперь напиши комментарий к товару."
+    )
+
+@dp.callback_query(F.data == "public_reviews")
+async def public_reviews(callback: CallbackQuery):
+    await callback.answer()
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT product_name, rating, comment, created_at
+            FROM reviews
+            WHERE is_published = TRUE
+            ORDER BY created_at DESC
+            LIMIT 20
+        """)
+
+    if not rows:
+        result = "⭐ Пока нет опубликованных отзывов."
+    else:
+        result = "⭐ Отзывы покупателей\n\n"
+
+        for row in rows:
+            result += (
+                f"📦 Товар: {row['product_name']}\n"
+                f"Оценка: {'⭐' * row['rating']}\n"
+                f"Комментарий: {row['comment'] or 'Без комментария'}\n\n"
+            )
+
+    await callback.message.edit_text(
+        result,
+        reply_markup=back_keyboard()
     )
 
 @dp.callback_query(F.data == "support")
