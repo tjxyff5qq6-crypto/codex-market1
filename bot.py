@@ -405,6 +405,7 @@ async def create_order(callback: CallbackQuery):
     )
 
 
+
 @dp.callback_query(F.data.startswith("bank:"))
 async def bank_payment(callback: CallbackQuery):
     await callback.answer()
@@ -436,14 +437,21 @@ async def bank_payment(callback: CallbackQuery):
     receipt_wait[callback.from_user.id] = order_id
 
     await callback.message.answer(
-        f"🏦 Оплата по реквизитам\n\n"
+        f"🔴 ALFA BANK\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"💳 ОПЛАТА\n\n"
+        f"🏦 Банк: Alfa Bank\n"
+        f"💳 Карта: XXXX XXXX XXXX XXXX\n"
+        f"👤 Получатель: IVAN IVANOV\n\n"
         f"📦 Товар: {item['name']}\n"
         f"🧾 Заказ №{order_id}\n\n"
-        "Сейчас включён тестовый режим.\n"
-        "Реальные переводы пока отключены.\n\n"
-        "Отправь тестовое изображение "
-        "без банковских и личных данных."
+        f"⚠️ ПЕРЕВОДЫ ПОКА ОТКЛЮЧЕНЫ\n"
+        f"Это экран оплаты.\n"
+        f"Действующих реквизитов пока нет.\n\n"
+        f"Отправь Чек или Скриншот чека "
+    
     )
+
 
 
 @dp.pre_checkout_query()
