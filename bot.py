@@ -349,7 +349,7 @@ async def product(callback: CallbackQuery):
         )]
     ])
 
-caption = (
+    caption = (
     f"📦 {item['name']}\n\n"
     f"{item['description']}\n\n"
     f"💰 Цена: {item['rub_price']} ₽\n\n"
