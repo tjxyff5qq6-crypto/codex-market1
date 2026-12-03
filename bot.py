@@ -662,6 +662,7 @@ async def orders(callback: CallbackQuery):
                     )
                 ])
 
+    
     keyboard.append([
         InlineKeyboardButton(
             text="⬅️ Главное меню",
@@ -669,18 +670,19 @@ async def orders(callback: CallbackQuery):
         )
     ])
 
-try:
-    await callback.message.edit_text(
-        result,
-        reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=keyboard
+    try:
+        await callback.message.edit_text(
+            result,
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=keyboard
+            )
         )
-    )
-except TelegramBadRequest as error:
-    if "message is not modified" in str(error):
-        logging.info("Сообщение с заказами уже актуально")
-    else:
-        raise
+    except TelegramBadRequest as error:
+        if "message is not modified" in str(error):
+            logging.info("Сообщение с заказами уже актуально")
+        else:
+            raise
+
 
 @dp.callback_query(F.data == "admin_reviews")
 async def admin_reviews(callback: CallbackQuery):
