@@ -1,6 +1,7 @@
 
 import os
 import logging
+import asyncio
 import asyncpg
 import time
 
@@ -341,10 +342,12 @@ async def create_order(callback: CallbackQuery):
         reply_markup=back_keyboard()
     )
 
-    await notify_admins(
-        f"📦 Новый тестовый заказ №{order_id}\n"
-        f"Товар: {item['name']}\n"
-        f"Покупатель: {callback.from_user.id}"
+        asyncio.create_task(
+        notify_admins(
+            f"📦 Новый тестовый заказ №{order_id}\n"
+            f"Товар: {item['name']}\n"
+            f"Покупатель: {callback.from_user.id}"
+        )
     )
 
 
