@@ -406,29 +406,103 @@ async def admin_reviews(callback: CallbackQuery):
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
             SELECT id, order_id, product_name, rating,
-                   comment, created_at
+                   comment, is_published
             FROM reviews
             ORDER BY created_at DESC
             LIMIT 20
         """)
 
     if not rows:
-        result = "⭐ Отзывов пока нет."
+        await callback.message.edit_text(
+            "⭐ Отзывов пока нет.",
+            reply_markup=back_keyboard()
+        )
+        return
+
+    for row in rows:
+        status = "✅ Опубликован" if row["is_published"] else "🕓 На модерации"
+
+        text = (
+            f"📦 Заказ №{row['order_id']}\n"
+            f"Товар: {row['product_name']}\n"
+            f"Оценка: {'⭐' * row['rating']}\n"
+            f"Комментарий: {row['comment'] or 'Без комментария'}\n"
+            f"Статус: {status}"
+        )
+
+        buttons = []
+
+        if not row["is_published"]:
+            buttons.append([
+                InlineKeyboardButton(
+                    text="✅ Одобрить",
+                    callback_data=f"review_approve:{row['id']}"
+                ),
+                InlineKeyboardButton(
+                    text="❌ Отклонить",
+                    callback_data=f"review_reject:{row['id']}"
+                )
+            ])
+
+        await callback.message.answer(
+            text,
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=buttons
+            ) if buttons else None
+        )
+
+@dp.callback_query(F.data.startswith("review_approve:"))
+async def review_approve(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.")
+        return
+
+    await callback.answer()
+
+    review_id = int(callback.data.split(":")[1])
+
+    async with pool.acquire() as conn:
+        result = await conn.execute("""
+            UPDATE reviews
+            SET is_published = TRUE
+            WHERE id = $1
+        """, review_id)
+
+    if result == "UPDATE 1":
+        await callback.message.edit_reply_markup(
+            reply_markup=None
+        )
+        await callback.message.answer(
+            "✅ Отзыв одобрен и опубликован."
+        )
     else:
-        result = "⭐ Последние отзывы:\n\n"
+        await callback.message.answer("Отзыв не найден.")
 
-        for row in rows:
-            result += (
-                f"📦 Заказ №{row['order_id']}\n"
-                f"Товар: {row['product_name']}\n"
-                f"Оценка: {'⭐' * row['rating']}\n"
-                f"Комментарий: {row['comment'] or 'Без комментария'}\n\n"
-            )
+@dp.callback_query(F.data.startswith("review_reject:"))
+async def review_reject(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.")
+        return
 
-    await callback.message.edit_text(
-        result,
-        reply_markup=back_keyboard()
-    )
+    await callback.answer()
+
+    review_id = int(callback.data.split(":")[1])
+
+    async with pool.acquire() as conn:
+        result = await conn.execute("""
+            DELETE FROM reviews
+            WHERE id = $1 AND is_published = FALSE
+        """, review_id)
+
+    if result == "DELETE 1":
+        await callback.message.edit_reply_markup(
+            reply_markup=None
+        )
+        await callback.message.answer("❌ Отзыв отклонён.")
+    else:
+        await callback.message.answer(
+            "Отзыв не найден или уже опубликован."
+        )
 
 @dp.callback_query(F.data.startswith("review:"))
 async def review_start(callback: CallbackQuery):
