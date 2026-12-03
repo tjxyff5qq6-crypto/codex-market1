@@ -334,7 +334,7 @@ async def create_order(callback: CallbackQuery):
             RETURNING id
         """, callback.from_user.id, key, item["name"])
 
-    await callback.message.edit_text(
+    await callback.message.answer(
         f"✅ Тестовый заказ №{order_id} создан!\n\n"
         f"Товар: {item['name']}\n"
         "Статус: Новый.\n"
