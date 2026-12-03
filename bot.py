@@ -640,6 +640,11 @@ async def orders(callback: CallbackQuery):
             LIMIT 10
         """, callback.from_user.id)
 
+    logging.info(
+        "Статусы заказов в базе: %s",
+        [row["status"] for row in rows]
+    )
+
     keyboard = []
 
     if not rows:
