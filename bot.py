@@ -1128,6 +1128,12 @@ async def telegram_webhook(request):
 
     start_time = time.monotonic()
 
+    logging.info(
+        "Получен update_id=%s, тип=%s",
+        update.update_id,
+        update.event_type
+    )
+
     await dp.feed_update(bot, update)
 
     duration = time.monotonic() - start_time
