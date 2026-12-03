@@ -374,6 +374,41 @@ async def orders(callback: CallbackQuery):
         reply_markup=back_keyboard()
     )
 
+@dp.callback_query(F.data == "admin_reviews")
+async def admin_reviews(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.")
+        return
+
+    await callback.answer()
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, order_id, product_name, rating,
+                   comment, created_at
+            FROM reviews
+            ORDER BY created_at DESC
+            LIMIT 20
+        """)
+
+    if not rows:
+        result = "⭐ Отзывов пока нет."
+    else:
+        result = "⭐ Последние отзывы:\n\n"
+
+        for row in rows:
+            result += (
+                f"📦 Заказ №{row['order_id']}\n"
+                f"Товар: {row['product_name']}\n"
+                f"Оценка: {'⭐' * row['rating']}\n"
+                f"Комментарий: {row['comment'] or 'Без комментария'}\n\n"
+            )
+
+    await callback.message.edit_text(
+        result,
+        reply_markup=back_keyboard()
+    )
+
 
 @dp.callback_query(F.data == "support")
 async def support(callback: CallbackQuery):
