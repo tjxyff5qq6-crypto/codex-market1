@@ -296,7 +296,7 @@ async def catalog(callback: CallbackQuery):
     except TelegramBadRequest as error:
         logging.warning("Не удалось ответить на callback каталога: %s", error)
 
-    await callback.message.edit_text(
+    await callback.message.answer(
         "🛍 Каталог товаров\n\nВыбери товар:",
         reply_markup=catalog_keyboard()
     )
