@@ -5,9 +5,11 @@ import asyncio
 import asyncpg
 import time
 
+
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
+from aiogram.exceptions import TelegramBadRequest
 
 from aiogram.types import (
     Message, CallbackQuery, Update,
@@ -621,7 +623,10 @@ async def successful_payment(message: Message):
     
 @dp.callback_query(F.data == "orders")
 async def orders(callback: CallbackQuery):
-    await callback.answer()
+    try:
+        await callback.answer()
+    except TelegramBadRequest as error:
+        logging.warning("Не удалось ответить на callback: %s", error)
 
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
