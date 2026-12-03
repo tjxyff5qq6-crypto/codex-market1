@@ -349,11 +349,12 @@ async def product(callback: CallbackQuery):
         )]
     ])
 
-    caption = (
-        f"📦 {item['name']}\n\n"
-        f"{item['description']}\n\n"
-        "Выбери способ оплаты:"
-    )
+caption = (
+    f"📦 {item['name']}\n\n"
+    f"{item['description']}\n\n"
+    f"💰 Цена: {item['rub_price']} ₽\n\n"
+    "Выбери способ оплаты:"
+)
 
     try:
         from aiogram.types import FSInputFile
