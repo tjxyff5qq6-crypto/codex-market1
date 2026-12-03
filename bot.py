@@ -1402,6 +1402,12 @@ async def telegram_webhook(request):
         update.event_type
     )
 
+    if update.callback_query:
+        logging.info(
+            "Callback data: %s",
+            update.callback_query.data
+    )
+
     await dp.feed_update(bot, update)
 
     duration = time.monotonic() - start_time
