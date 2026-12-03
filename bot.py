@@ -541,7 +541,7 @@ async def successful_payment(message: Message):
                         f"Нет ID платежа для заказа №{order_id}"
                     )
 
-                                if order["status"] != "new":
+                if order["status"] != "new":
                     if order["payment_charge_id"] == payment.telegram_payment_charge_id:
                         logging.warning(
                             "Повторное событие оплаты заказа №%s",
