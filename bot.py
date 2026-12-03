@@ -93,6 +93,7 @@ STATUSES = {
 support_users = set()
 delivery_wait = set()
 review_wait = {}
+receipt_wait = {}
 
 
 def main_keyboard():
@@ -318,6 +319,7 @@ async def catalog(callback: CallbackQuery):
 
 
 
+
 @dp.callback_query(F.data.startswith("product:"))
 async def product(callback: CallbackQuery):
     await callback.answer()
@@ -331,8 +333,12 @@ async def product(callback: CallbackQuery):
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text="📝 Создать тестовый заказ",
+            text="⭐ Оплатить звёздами",
             callback_data=f"order:{key}"
+        )],
+        [InlineKeyboardButton(
+            text="🏦 По реквизитам",
+            callback_data=f"bank:{key}"
         )],
         [InlineKeyboardButton(
             text="⬅️ К каталогу",
@@ -343,7 +349,7 @@ async def product(callback: CallbackQuery):
     caption = (
         f"📦 {item['name']}\n\n"
         f"{item['description']}\n\n"
-        "Заказ будет тестовым. Оплата отключена."
+        "Выбери способ оплаты:"
     )
 
     try:
@@ -360,6 +366,7 @@ async def product(callback: CallbackQuery):
             caption,
             reply_markup=keyboard
         )
+
 
 
 
@@ -397,6 +404,46 @@ async def create_order(callback: CallbackQuery):
         ]
     )
 
+
+@dp.callback_query(F.data.startswith("bank:"))
+async def bank_payment(callback: CallbackQuery):
+    await callback.answer()
+
+    key = callback.data.split(":", 1)[1]
+
+    if key not in PRODUCTS:
+        return
+
+    item = PRODUCTS[key]
+
+    async with pool.acquire() as conn:
+        order_id = await conn.fetchval("""
+            INSERT INTO store_orders (
+                user_id,
+                product_key,
+                product_name,
+                payment_method
+            )
+            VALUES ($1, $2, $3, $4)
+            RETURNING id
+        """,
+            callback.from_user.id,
+            key,
+            item["name"],
+            "bank"
+        )
+
+    receipt_wait[callback.from_user.id] = order_id
+
+    await callback.message.answer(
+        f"🏦 Оплата по реквизитам\n\n"
+        f"📦 Товар: {item['name']}\n"
+        f"🧾 Заказ №{order_id}\n\n"
+        "Сейчас включён тестовый режим.\n"
+        "Реальные переводы пока отключены.\n\n"
+        "Отправь тестовое изображение "
+        "без банковских и личных данных."
+    )
 
 
 @dp.pre_checkout_query()
@@ -463,44 +510,6 @@ async def pre_checkout(pre_checkout_query: PreCheckoutQuery):
 
     await pre_checkout_query.answer(ok=True)
     
-@dp.message(F.successful_payment)
-async def successful_payment(message: Message):
-    payment = message.successful_payment
-
-    payload = payment.invoice_payload
-
-    if not payload.startswith("order:"):
-        logging.error("Некорректный payload платежа: %s", payload)
-        return
-
-    try:
-        order_id = int(payload.split(":", 1)[1])
-    except ValueError:
-        logging.error("Некорректный ID заказа в платеже")
-        return
-
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            order = await conn.fetchrow("""
-                SELECT id, user_id, product_key, status
-                FROM store_orders
-                WHERE id = $1
-                FOR UPDATE
-            """, order_id)
-
-            if not order:
-                logging.error("Заказ №%s не найден", order_id)
-                return
-
-            if order["user_id"] != message.from_user.id:
-                logging.error("Пользователь не совпадает с заказом №%s", order_id)
-                return
-
-            key = order["product_key"]
-
-            if key not in PRODUCTS:
-                logging.error("Неизвестный товар в заказе №%s", order_id)
-                return
 
 @dp.message(F.successful_payment)
 async def successful_payment(message: Message):
@@ -1267,6 +1276,69 @@ async def cancel_delivery(message: Message):
     delivery_wait.discard(message.from_user.id)
     delivery_wait_order.pop(message.from_user.id, None)
     await message.answer("Выдача отменена.")
+
+
+@dp.message(F.photo)
+async def handle_receipt_photo(message: Message):
+    user_id = message.from_user.id
+
+    if user_id not in receipt_wait:
+        return
+
+    order_id = receipt_wait[user_id]
+    file_id = message.photo[-1].file_id
+
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("""
+            UPDATE store_orders
+            SET receipt_file_id = $1,
+                receipt_submitted_at = NOW()
+            WHERE id = $2
+              AND user_id = $3
+              AND payment_method = 'bank'
+              AND status = 'new'
+            RETURNING product_name
+        """, file_id, order_id, user_id)
+
+    if not row:
+        receipt_wait.pop(user_id, None)
+        await message.answer(
+            "Заказ не найден или уже обработан."
+        )
+        return
+
+    sent = 0
+
+    for admin_id in ADMIN_IDS:
+        try:
+            await bot.send_photo(
+                admin_id,
+                photo=file_id,
+                caption=(
+                    f"🧾 Тестовое изображение\n"
+                    f"Заказ №{order_id}\n"
+                    f"Товар: {row['product_name']}\n"
+                    f"Покупатель: {user_id}"
+                )
+            )
+            sent += 1
+        except Exception:
+            logging.exception(
+                "Не удалось отправить изображение админу %s",
+                admin_id
+            )
+
+    if sent:
+        receipt_wait.pop(user_id, None)
+        await message.answer(
+            "✅ Тестовое изображение отправлено администраторам."
+        )
+    else:
+        await message.answer(
+            "Не удалось отправить изображение администраторам. "
+            "Попробуй ещё раз позже."
+        )
+
 
 
 @dp.message()
