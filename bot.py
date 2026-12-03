@@ -448,6 +448,7 @@ async def bank_payment(callback: CallbackQuery):
         f"💳 Карта: XXXX XXXX XXXX XXXX\n"
         f"👤 Получатель: IVAN IVANOV\n\n"
         f"📦 Товар: {item['name']}\n"
+        f"💰 Стоимость: {item['rub_price']} ₽\n"
         f"🧾 Заказ №{order_id}\n\n"
         f"⚠️ ПЕРЕВОДЫ ПОКА ОТКЛЮЧЕНЫ\n"
         f"🕖 Действующих реквизитов пока нет.\n\n"
