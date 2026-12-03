@@ -968,6 +968,7 @@ async def help_menu(callback: CallbackQuery):
     )
 
 
+
 @dp.callback_query(F.data == "admin_orders")
 async def admin_orders(callback: CallbackQuery):
     await callback.answer()
@@ -977,7 +978,7 @@ async def admin_orders(callback: CallbackQuery):
 
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
-            SELECT id, product_name, status
+            SELECT id, user_id, product_name, status
             FROM store_orders
             ORDER BY id DESC
             LIMIT 15
@@ -990,23 +991,45 @@ async def admin_orders(callback: CallbackQuery):
         )
         return
 
+    keyboard = []
+
+    for r in rows:
+        try:
+            buyer = await callback.bot.get_chat(r["user_id"])
+
+            if buyer.username:
+                buyer_name = f"@{buyer.username}"
+            else:
+                buyer_name = buyer.first_name or str(r["user_id"])
+
+        except Exception as error:
+            logging.warning(
+                "Не удалось получить покупателя %s: %s",
+                r["user_id"], error
+            )
+            buyer_name = str(r["user_id"])
+
+        keyboard.append([
+            InlineKeyboardButton(
+                text=f"№{r['id']} — {buyer_name} — {STATUSES.get(r['status'], r['status'])}",
+                callback_data=f"admin_order:{r['id']}"
+            )
+        ])
+
+    keyboard.append([
+        InlineKeyboardButton(
+            text="⬅️ Назад",
+            callback_data="admin_home"
+        )
+    ])
+
     await callback.message.edit_text(
         "📦 Последние заказы:",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=f"№{r['id']} — {STATUSES.get(r['status'], r['status'])}",
-                    callback_data=f"admin_order:{r['id']}"
-                )
-            ]
-            for r in rows
-        ] + [[
-            InlineKeyboardButton(
-                text="⬅️ Назад",
-                callback_data="admin_home"
-            )
-        ]])
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=keyboard
+        )
     )
+
 
 
 @dp.callback_query(F.data == "admin_home")
