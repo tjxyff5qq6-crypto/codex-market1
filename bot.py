@@ -222,6 +222,21 @@ async def init_db():
         """)
 
         await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS payment_method TEXT
+        """)
+
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS receipt_file_id TEXT
+        """)
+
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
+        """)
+
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS support_message_links (
                 admin_message_id BIGINT PRIMARY KEY,
                 user_id BIGINT NOT NULL,
