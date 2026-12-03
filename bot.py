@@ -81,6 +81,7 @@ PRODUCTS = {
 STATUSES = {
 
     "new": "Новый",
+    "paid": "Оплачен",
     "processing": "В обработке",
     "ready": "Готов",
     "done": "Выполнен",
@@ -204,6 +205,13 @@ async def init_db():
         await conn.execute("""
             ALTER TABLE store_orders
             ADD COLUMN IF NOT EXISTS payment_charge_id TEXT
+        """)
+
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+            idx_store_orders_payment_charge_id
+            ON store_orders(payment_charge_id)
+            WHERE payment_charge_id IS NOT NULL
         """)
 
         await conn.execute("""
@@ -334,6 +342,7 @@ async def product(callback: CallbackQuery):
         )
 
 
+
 @dp.callback_query(F.data.startswith("order:"))
 async def create_order(callback: CallbackQuery):
     await callback.answer()
@@ -354,23 +363,262 @@ async def create_order(callback: CallbackQuery):
             RETURNING id
         """, callback.from_user.id, key, item["name"])
 
-    await callback.message.answer(
-        f"✅ Тестовый заказ №{order_id} создан!\n\n"
-        f"Товар: {item['name']}\n"
-        "Статус: Новый.\n"
-        "Оплата не производилась.",
-        reply_markup=back_keyboard()
+    await callback.message.answer_invoice(
+        title=item["name"],
+        description=f"Оплата товара {item['name']}",
+        payload=f"order:{order_id}",
+        provider_token="",
+        currency="XTR",
+        prices=[
+            LabeledPrice(
+                label=item["name"],
+                amount=item["price"]
+            )
+        ]
     )
 
-    asyncio.create_task(
-        notify_admins(
-            f"📦 Новый тестовый заказ №{order_id}\n"
-            f"Товар: {item['name']}\n"
-            f"Покупатель: {callback.from_user.id}"
+
+
+@dp.pre_checkout_query()
+async def pre_checkout(pre_checkout_query: PreCheckoutQuery):
+    payload = pre_checkout_query.invoice_payload
+
+    if not payload.startswith("order:"):
+        await pre_checkout_query.answer(
+            ok=False,
+            error_message="Некорректный заказ."
         )
+        return
+
+    try:
+        order_id = int(payload.split(":", 1)[1])
+    except ValueError:
+        await pre_checkout_query.answer(
+            ok=False,
+            error_message="Некорректный номер заказа."
+        )
+        return
+
+    async with pool.acquire() as conn:
+        order = await conn.fetchrow("""
+            SELECT id, user_id, product_key, status
+            FROM store_orders
+            WHERE id = $1
+        """, order_id)
+
+    if not order or order["user_id"] != pre_checkout_query.from_user.id:
+        await pre_checkout_query.answer(
+            ok=False,
+            error_message="Заказ не найден."
+        )
+        return
+
+    if order["status"] != "new":
+        await pre_checkout_query.answer(
+            ok=False,
+            error_message="Этот заказ уже обработан."
+        )
+        return
+
+    key = order["product_key"]
+
+    if key not in PRODUCTS:
+        await pre_checkout_query.answer(
+            ok=False,
+            error_message="Товар не найден."
+        )
+        return
+
+    item = PRODUCTS[key]
+
+    if (
+        pre_checkout_query.currency != "XTR"
+        or pre_checkout_query.total_amount != item["price"]
+    ):
+        await pre_checkout_query.answer(
+            ok=False,
+            error_message="Сумма или валюта не совпадает."
+        )
+        return
+
+    await pre_checkout_query.answer(ok=True)
+    
+@dp.message(F.successful_payment)
+async def successful_payment(message: Message):
+    payment = message.successful_payment
+
+    payload = payment.invoice_payload
+
+    if not payload.startswith("order:"):
+        logging.error("Некорректный payload платежа: %s", payload)
+        return
+
+    try:
+        order_id = int(payload.split(":", 1)[1])
+    except ValueError:
+        logging.error("Некорректный ID заказа в платеже")
+        return
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            order = await conn.fetchrow("""
+                SELECT id, user_id, product_key, status
+                FROM store_orders
+                WHERE id = $1
+                FOR UPDATE
+            """, order_id)
+
+            if not order:
+                logging.error("Заказ №%s не найден", order_id)
+                return
+
+            if order["user_id"] != message.from_user.id:
+                logging.error("Пользователь не совпадает с заказом №%s", order_id)
+                return
+
+            key = order["product_key"]
+
+            if key not in PRODUCTS:
+
+@dp.message(F.successful_payment)
+async def successful_payment(message: Message):
+    payment = message.successful_payment
+    payload = payment.invoice_payload
+
+    if not payload.startswith("order:"):
+        logging.error("Некорректный payload платежа: %s", payload)
+        await notify_admins(
+            f"⚠️ Получен платёж с некорректным payload.\n"
+            f"Покупатель: {message.from_user.id}"
+        )
+        return
+
+    try:
+        order_id = int(payload.split(":", 1)[1])
+    except ValueError:
+        logging.error("Некорректный ID заказа в платеже")
+        await notify_admins(
+            f"⚠️ Некорректный ID заказа в платеже.\n"
+            f"Покупатель: {message.from_user.id}"
+        )
+        return
+
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                order = await conn.fetchrow("""
+                    SELECT id, user_id, product_key, status, payment_charge_id
+                    FROM store_orders
+                    WHERE id = $1
+                    FOR UPDATE
+                """, order_id)
+
+                if not order:
+                    raise ValueError(f"Заказ №{order_id} не найден")
+
+                if order["user_id"] != message.from_user.id:
+                    raise ValueError(
+                        f"Пользователь не совпадает с заказом №{order_id}"
+                    )
+
+                key = order["product_key"]
+
+                if key not in PRODUCTS:
+                    raise ValueError(
+                        f"Неизвестный товар в заказе №{order_id}"
+                    )
+
+                if (
+                    payment.currency != "XTR"
+                    or payment.total_amount != PRODUCTS[key]["price"]
+                ):
+                    raise ValueError(
+                        f"Сумма или валюта не совпадает для заказа №{order_id}"
+                    )
+
+                if not payment.telegram_payment_charge_id:
+                    raise ValueError(
+                        f"Нет ID платежа для заказа №{order_id}"
+                    )
+
+                if order["status"] != "new":
+    if order["payment_charge_id"] == payment.telegram_payment_charge_id:
+        logging.warning(
+            "Повторное событие оплаты заказа №%s",
+            order_id
+        )
+        return
+
+    raise ValueError(
+        f"Заказ №{order_id} уже обработан, "
+        "но получен другой платёж"
     )
 
+                await conn.execute("""
+                    UPDATE store_orders
+                    SET status = 'paid',
+                        payment_charge_id = $1,
+                        paid_at = NOW(),
+                        updated_at = NOW()
+                    WHERE id = $2
+                """,
+                    payment.telegram_payment_charge_id,
+                    order_id
+                )
 
+    except asyncpg.UniqueViolationError:
+        logging.exception(
+            "Повторный ID платежа для заказа №%s",
+            order_id
+        )
+        await notify_admins(
+            f"🚨 Ошибка регистрации платежа!\n"
+            f"Заказ №{order_id}\n"
+            f"Покупатель: {message.from_user.id}\n"
+            f"Платёж уже связан с другим заказом. "
+            f"Требуется ручная проверка."
+        )
+        return
+
+    except ValueError as error:
+        logging.error("Ошибка платежа: %s", error)
+        await notify_admins(
+            f"🚨 Проблема с подтверждённым платежом!\n"
+            f"Заказ №{order_id}\n"
+            f"Покупатель: {message.from_user.id}\n"
+            f"Причина: {error}\n"
+            f"Требуется ручная проверка."
+        )
+        return
+
+    except Exception:
+        logging.exception(
+            "Ошибка обработки успешного платежа заказа №%s",
+            order_id
+        )
+        await notify_admins(
+            f"🚨 Не удалось обработать успешный платёж!\n"
+            f"Заказ №{order_id}\n"
+            f"Покупатель: {message.from_user.id}\n"
+            f"Требуется ручная проверка."
+        )
+        return
+
+    await message.answer(
+        f"✅ Оплата заказа №{order_id} успешно получена!\n"
+        f"Товар: {PRODUCTS[key]['name']}\n"
+        f"Заказ ожидает обработки."
+    )
+
+    await notify_admins(
+        f"💰 Получена оплата!\n"
+        f"Заказ №{order_id}\n"
+        f"Товар: {PRODUCTS[key]['name']}\n"
+        f"Покупатель: {message.from_user.id}\n"
+        f"Сумма: {payment.total_amount} Stars"
+    )
+
+    
 @dp.callback_query(F.data == "orders")
 async def orders(callback: CallbackQuery):
     await callback.answer()
