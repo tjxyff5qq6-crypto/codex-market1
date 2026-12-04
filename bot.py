@@ -289,6 +289,24 @@ async def init_db():
         """)
 
 
+async def get_user_balance(user_id: int) -> int:
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO user_balances (user_id)
+            VALUES ($1)
+            ON CONFLICT (user_id) DO NOTHING
+        """, user_id)
+
+        balance = await conn.fetchval("""
+            SELECT balance
+            FROM user_balances
+            WHERE user_id = $1
+        """, user_id)
+
+        return balance
+
+
+
 
 async def notify_admins(text):
     for admin_id in ADMIN_IDS:
