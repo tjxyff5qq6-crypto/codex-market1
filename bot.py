@@ -171,6 +171,18 @@ def admin_keyboard():
         ],
         [
             InlineKeyboardButton(
+                text="🆕 Новые заказы",
+                callback_data="admin_new_orders"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="📋 Остальные заказы",
+                callback_data="admin_other_orders"
+            )
+        ],
+        [
+            InlineKeyboardButton(
                 text="📊 Статистика",
                 callback_data="admin_stats"
             )
@@ -1520,6 +1532,130 @@ async def admin_orders(callback: CallbackQuery):
 
     await callback.message.edit_text(
         "📦 Последние заказы:",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=keyboard
+        )
+    )
+
+@dp.callback_query(F.data == "admin_new_orders")
+async def admin_new_orders(callback: CallbackQuery):
+    await callback.answer()
+
+    if callback.from_user.id not in ADMIN_IDS:
+        return
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, user_id, product_name, status
+            FROM store_orders
+            WHERE status = 'new'
+            ORDER BY id DESC
+            LIMIT 15
+        """)
+
+    if not rows:
+        await callback.message.edit_text(
+            "🆕 Новых заказов пока нет.",
+            reply_markup=admin_keyboard()
+        )
+        return
+
+    keyboard = []
+
+    for r in rows:
+        try:
+            buyer = await callback.bot.get_chat(r["user_id"])
+
+            if buyer.username:
+                buyer_name = f"@{buyer.username}"
+            else:
+                buyer_name = buyer.first_name or str(r["user_id"])
+
+        except Exception as error:
+            logging.warning(
+                "Не удалось получить покупателя %s: %s",
+                r["user_id"], error
+            )
+            buyer_name = str(r["user_id"])
+
+        keyboard.append([
+            InlineKeyboardButton(
+                text=f"№{r['id']} — {buyer_name} — {STATUSES.get(r['status'], r['status'])}",
+                callback_data=f"admin_order:{r['id']}"
+            )
+        ])
+
+    keyboard.append([
+        InlineKeyboardButton(
+            text="⬅️ Назад",
+            callback_data="admin_home"
+        )
+    ])
+
+    await callback.message.edit_text(
+        "🆕 Новые заказы:",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=keyboard
+        )
+    )
+
+@dp.callback_query(F.data == "admin_other_orders")
+async def admin_other_orders(callback: CallbackQuery):
+    await callback.answer()
+
+    if callback.from_user.id not in ADMIN_IDS:
+        return
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, user_id, product_name, status
+            FROM store_orders
+            WHERE status IN ('ready', 'done', 'cancelled')
+            ORDER BY id DESC
+            LIMIT 15
+        """)
+
+    if not rows:
+        await callback.message.edit_text(
+            "📋 Других заказов пока нет.",
+            reply_markup=admin_keyboard()
+        )
+        return
+
+    keyboard = []
+
+    for r in rows:
+        try:
+            buyer = await callback.bot.get_chat(r["user_id"])
+
+            if buyer.username:
+                buyer_name = f"@{buyer.username}"
+            else:
+                buyer_name = buyer.first_name or str(r["user_id"])
+
+        except Exception as error:
+            logging.warning(
+                "Не удалось получить покупателя %s: %s",
+                r["user_id"], error
+            )
+            buyer_name = str(r["user_id"])
+
+        keyboard.append([
+            InlineKeyboardButton(
+                text=f"№{r['id']} — {buyer_name} — {STATUSES.get(r['status'], r['status'])}",
+                callback_data=f"admin_order:{r['id']}"
+            )
+        ])
+
+    keyboard.append([
+        InlineKeyboardButton(
+            text="⬅️ Назад",
+            callback_data="admin_home"
+        )
+    ])
+
+    await callback.message.edit_text(
+        "📋 Остальные заказы:",
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=keyboard
         )
