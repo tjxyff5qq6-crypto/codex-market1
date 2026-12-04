@@ -909,13 +909,27 @@ async def process_topup_amount(callback: CallbackQuery):
         f"Отправка подтверждения пока доступна только в тестовом режиме."
     )
 
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="✅ Подтвердить (тест)",
+                callback_data=f"topup_approve:{transaction_id}"
+            ),
+            InlineKeyboardButton(
+                text="❌ Отклонить",
+                callback_data=f"topup_reject:{transaction_id}"
+            )
+        ]
+    ])
+
     await notify_admins(
         f"🆕 Новая тестовая заявка на пополнение!\n\n"
         f"🧾 Заявка №{transaction_id}\n"
         f"👤 Пользователь: {user_id}\n"
         f"💰 Сумма: {amount} ₽\n"
         f"⏳ Статус: ожидает проверки\n\n"
-        f"⚠️ Тестовый режим. Реальный перевод не выполнялся."
+        f"⚠️ Тестовый режим. Реальный перевод не выполнялся.",
+        reply_markup=keyboard
     )
 
     
