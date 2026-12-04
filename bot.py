@@ -525,6 +525,7 @@ async def bank_payment(callback: CallbackQuery):
     
     )
 
+
 @dp.callback_query(F.data.startswith("balance_pay:"))
 async def balance_pay(callback: CallbackQuery):
     await callback.answer()
@@ -537,6 +538,7 @@ async def balance_pay(callback: CallbackQuery):
     item = PRODUCTS[key]
     user_id = callback.from_user.id
     amount = int(item["rub_price"])
+
     if amount <= 0:
         await callback.message.answer(
             "❌ Некорректная стоимость товара."
@@ -575,7 +577,7 @@ async def balance_pay(callback: CallbackQuery):
                     RETURNING id
                 """, user_id, key, item["name"])
 
-            if new_balance is None:
+    if new_balance is None:
         balance = await get_user_balance(user_id)
 
         await callback.message.answer(
@@ -605,6 +607,7 @@ async def balance_pay(callback: CallbackQuery):
         f"💳 Остаток: {new_balance} ₽\n\n"
         f"📌 Статус заказа: Новый"
     )
+
 
 
 
