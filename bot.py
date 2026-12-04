@@ -513,6 +513,76 @@ async def bank_payment(callback: CallbackQuery):
     
     )
 
+@dp.callback_query(F.data.startswith("balance_pay:"))
+async def balance_pay(callback: CallbackQuery):
+    await callback.answer()
+
+    key = callback.data.split(":", 1)[1]
+
+    if key not in PRODUCTS:
+        return
+
+    item = PRODUCTS[key]
+    user_id = callback.from_user.id
+    amount = int(item["rub_price"])
+    if amount <= 0:
+        await callback.message.answer(
+            "❌ Некорректная стоимость товара."
+        )
+        return
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+
+            await conn.execute("""
+                INSERT INTO user_balances (user_id)
+                VALUES ($1)
+                ON CONFLICT (user_id) DO NOTHING
+            """, user_id)
+
+            new_balance = await conn.fetchval("""
+                UPDATE user_balances
+                SET balance = balance - $2,
+                    updated_at = NOW()
+                WHERE user_id = $1
+                  AND balance >= $2
+                RETURNING balance
+            """, user_id, amount)
+
+            if new_balance is not None:
+                order_id = await conn.fetchval("""
+                    INSERT INTO store_orders (
+                        user_id,
+                        product_key,
+                        product_name,
+                        status,
+                        payment_method,
+                        paid_at
+                    )
+                    VALUES ($1, $2, $3, 'new', 'balance', NOW())
+                    RETURNING id
+                """, user_id, key, item["name"])
+
+    if new_balance is None:
+        balance = await get_user_balance(user_id)
+
+        await callback.message.answer(
+            f"❌ Недостаточно средств.\n\n"
+            f"💰 Стоимость: {amount} ₽\n"
+            f"💳 Ваш баланс: {balance} ₽"
+        )
+        return
+
+    await callback.message.answer(
+        f"✅ ОПЛАТА УСПЕШНА!\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"📦 Товар: {item['name']}\n"
+        f"🧾 Заказ №{order_id}\n"
+        f"💰 Списано: {amount} ₽\n"
+        f"💳 Остаток: {new_balance} ₽\n\n"
+        f"📌 Статус заказа: Новый"
+    )
+
 
 
 @dp.pre_checkout_query()
