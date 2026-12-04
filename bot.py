@@ -1473,7 +1473,9 @@ async def admin_orders(callback: CallbackQuery):
         rows = await conn.fetch("""
             SELECT id, user_id, product_name, status
             FROM store_orders
-            ORDER BY id DESC
+            ORDER BY
+                CASE WHEN status = 'new' THEN 0 ELSE 1 END,
+                id DESC
             LIMIT 15
         """)
 
