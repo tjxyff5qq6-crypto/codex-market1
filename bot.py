@@ -315,10 +315,14 @@ async def get_user_balance(user_id: int) -> int:
 
 
 
-async def notify_admins(text):
+async def notify_admins(text, reply_markup=None):
     for admin_id in ADMIN_IDS:
         try:
-            await bot.send_message(admin_id, text)
+            await bot.send_message(
+                admin_id,
+                text,
+                reply_markup=reply_markup
+            )
         except Exception:
             logging.exception("Ошибка уведомления администратора")
 
