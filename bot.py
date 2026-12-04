@@ -97,6 +97,7 @@ support_users = set()
 delivery_wait = set()
 review_wait = {}
 receipt_wait = {}
+balance_receipt_wait = {}
 
 
 
@@ -806,6 +807,51 @@ async def balance_topup(callback: CallbackQuery):
             inline_keyboard=keyboard
         )
     )
+
+
+@dp.callback_query(F.data.startswith("topup_amount:"))
+async def process_topup_amount(callback: CallbackQuery):
+    await callback.answer()
+
+    try:
+        amount = int(callback.data.split(":", 1)[1])
+    except ValueError:
+        return
+
+    if amount not in (100, 300, 500, 1000, 2000):
+        return
+
+    user_id = callback.from_user.id
+
+    async with pool.acquire() as conn:
+        transaction_id = await conn.fetchval("""
+            INSERT INTO balance_transactions (
+                user_id,
+                amount,
+                transaction_type,
+                status,
+                description
+            )
+            VALUES ($1, $2, 'deposit', 'pending', $3)
+            RETURNING id
+        """, user_id, amount, "Пополнение баланса")
+
+    balance_receipt_wait[user_id] = transaction_id
+
+    await callback.message.edit_text(
+        f"🔴 ALFA BANK\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"💳 ПОПОЛНЕНИЕ БАЛАНСА\n\n"
+        f"🏦 Банк: АЛЬФА БАНК\n"
+        f"💳 Карта: XXXX XXXX XXXX XXXX\n"
+        f"👤 Получатель: IVAN IVANOV\n\n"
+        f"💰 Сумма: {amount} ₽\n"
+        f"🧾 Заявка №{transaction_id}\n\n"
+        f"⚠️ ПЕРЕВОДЫ ПОКА ОТКЛЮЧЕНЫ\n"
+        f"🕖 Действующих реквизитов пока нет.\n\n"
+        f"Отправка подтверждения пока доступна только в тестовом режиме."
+    )
+
 
 
     
