@@ -575,7 +575,7 @@ async def balance_pay(callback: CallbackQuery):
                     RETURNING id
                 """, user_id, key, item["name"])
 
-        if new_balance is None:
+            if new_balance is None:
         balance = await get_user_balance(user_id)
 
         await callback.message.answer(
