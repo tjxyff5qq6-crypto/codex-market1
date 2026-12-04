@@ -397,6 +397,10 @@ async def product(callback: CallbackQuery):
             callback_data=f"bank:{key}"
         )],
         [InlineKeyboardButton(
+            text="💳 Оплатить с баланса",
+            callback_data=f"balance_pay:{key}"
+        )],
+        [InlineKeyboardButton(
             text="⬅️ К каталогу",
             callback_data="catalog"
         )]
