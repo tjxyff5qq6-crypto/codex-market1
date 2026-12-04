@@ -759,6 +759,55 @@ async def profile(callback: CallbackQuery):
     )
 
 
+
+@dp.callback_query(F.data == "balance_topup")
+async def balance_topup(callback: CallbackQuery):
+    await callback.answer()
+
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                text="100 ₽",
+                callback_data="topup_amount:100"
+            ),
+            InlineKeyboardButton(
+                text="300 ₽",
+                callback_data="topup_amount:300"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="500 ₽",
+                callback_data="topup_amount:500"
+            ),
+            InlineKeyboardButton(
+                text="1 000 ₽",
+                callback_data="topup_amount:1000"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="2 000 ₽",
+                callback_data="topup_amount:2000"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="⬅️ Назад",
+                callback_data="profile"
+            )
+        ]
+    ]
+
+    await callback.message.edit_text(
+        "💰 Пополнение баланса\n\n"
+        "Выбери сумму пополнения:",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=keyboard
+        )
+    )
+
+
     
 @dp.callback_query(F.data == "orders")
 async def orders(callback: CallbackQuery):
