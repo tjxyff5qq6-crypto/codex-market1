@@ -937,14 +937,14 @@ async def process_topup_amount(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("topup_approve:"))
 async def topup_approve(callback: CallbackQuery):
+    await callback.answer()
+
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа", show_alert=True)
         return
 
     try:
         transaction_id = int(callback.data.split(":", 1)[1])
     except ValueError:
-        await callback.answer("Некорректный номер заявки", show_alert=True)
         return
 
     async with pool.acquire() as conn:
@@ -979,13 +979,11 @@ async def topup_approve(callback: CallbackQuery):
                 """, user_id, amount)
 
     if not transaction:
-        await callback.answer(
-            "Заявка уже обработана или не найдена",
-            show_alert=True
+        await callback.message.edit_text(
+            "Заявка уже обработана или не найдена."
         )
         return
 
-    await callback.answer("Пополнение выполнено!")
 
     await bot.send_message(
         user_id,
@@ -1002,16 +1000,17 @@ async def topup_approve(callback: CallbackQuery):
         f"💳 Баланс пользователя: {new_balance} ₽"
     )
 
+
 @dp.callback_query(F.data.startswith("topup_reject:"))
 async def topup_reject(callback: CallbackQuery):
+    await callback.answer()
+
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа", show_alert=True)
         return
 
     try:
         transaction_id = int(callback.data.split(":", 1)[1])
     except ValueError:
-        await callback.answer("Некорректный номер заявки", show_alert=True)
         return
 
     async with pool.acquire() as conn:
@@ -1025,13 +1024,10 @@ async def topup_reject(callback: CallbackQuery):
         """, transaction_id)
 
     if not transaction:
-        await callback.answer(
-            "Заявка уже обработана или не найдена",
-            show_alert=True
+        await callback.message.edit_text(
+            "Заявка уже обработана или не найдена."
         )
         return
-
-    await callback.answer("Заявка отклонена")
 
     await bot.send_message(
         transaction["user_id"],
@@ -1044,6 +1040,7 @@ async def topup_reject(callback: CallbackQuery):
         f"━━━━━━━━━━━━━━━━━━\n"
         f"💰 Сумма: {transaction['amount']} ₽"
     )
+
 
     
 @dp.callback_query(F.data == "orders")
