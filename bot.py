@@ -99,8 +99,13 @@ review_wait = {}
 receipt_wait = {}
 
 
+
 def main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="👤 Личный кабинет",
+            callback_data="profile"
+        )],
         [InlineKeyboardButton(
             text="🛍 Каталог товаров",
             callback_data="catalog"
@@ -122,6 +127,7 @@ def main_keyboard():
             callback_data="help"
         )]
     ])
+
 
 
 def back_keyboard():
