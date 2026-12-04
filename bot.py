@@ -932,6 +932,73 @@ async def process_topup_amount(callback: CallbackQuery):
         reply_markup=keyboard
     )
 
+@dp.callback_query(F.data.startswith("topup_approve:"))
+async def topup_approve(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа", show_alert=True)
+        return
+
+    try:
+        transaction_id = int(callback.data.split(":", 1)[1])
+    except ValueError:
+        await callback.answer("Некорректный номер заявки", show_alert=True)
+        return
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+
+            transaction = await conn.fetchrow("""
+                UPDATE balance_transactions
+                SET status = 'completed',
+                    completed_at = NOW()
+                WHERE id = $1
+                  AND transaction_type = 'deposit'
+                  AND status = 'pending'
+                RETURNING user_id, amount
+            """, transaction_id)
+
+            if transaction:
+                user_id = transaction["user_id"]
+                amount = transaction["amount"]
+
+                await conn.execute("""
+                    INSERT INTO user_balances (user_id)
+                    VALUES ($1)
+                    ON CONFLICT (user_id) DO NOTHING
+                """, user_id)
+
+                new_balance = await conn.fetchval("""
+                    UPDATE user_balances
+                    SET balance = balance + $2,
+                        updated_at = NOW()
+                    WHERE user_id = $1
+                    RETURNING balance
+                """, user_id, amount)
+
+    if not transaction:
+        await callback.answer(
+            "Заявка уже обработана или не найдена",
+            show_alert=True
+        )
+        return
+
+    await callback.answer("Пополнение выполнено!")
+
+    await bot.send_message(
+        user_id,
+        f"✅ БАЛАНС ПОПОЛНЕН!\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"💰 Зачислено: {amount} ₽\n"
+        f"💳 Новый баланс: {new_balance} ₽\n\n"
+    )
+
+    await callback.message.edit_text(
+        f"✅ ЗАЯВКА №{transaction_id} ОДОБРЕНА\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"💰 Зачислено: {amount} ₽\n"
+        f"💳 Баланс пользователя: {new_balance} ₽"
+    )
+
     
 @dp.callback_query(F.data == "orders")
 async def orders(callback: CallbackQuery):
