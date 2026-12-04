@@ -868,7 +868,10 @@ async def balance_topup(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("topup_amount:"))
 async def process_topup_amount(callback: CallbackQuery):
-    await callback.answer()
+    try:
+        await callback.answer()
+    except Exception:
+        logging.exception("Не удалось ответить на нажатие суммы")
 
     try:
         amount = int(callback.data.split(":", 1)[1])
