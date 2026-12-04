@@ -575,7 +575,7 @@ async def balance_pay(callback: CallbackQuery):
                     RETURNING id
                 """, user_id, key, item["name"])
 
-    if new_balance is None:
+        if new_balance is None:
         balance = await get_user_balance(user_id)
 
         await callback.message.answer(
@@ -584,6 +584,17 @@ async def balance_pay(callback: CallbackQuery):
             f"💳 Ваш баланс: {balance} ₽"
         )
         return
+
+    await notify_admins(
+        f"🛒 НОВАЯ ОПЛАТА ЗАКАЗА\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"🧾 Заказ №{order_id}\n"
+        f"👤 Покупатель: {user_id}\n"
+        f"📦 Товар: {item['name']}\n"
+        f"💰 Сумма: {amount} ₽\n"
+        f"💳 Способ оплаты: Баланс\n"
+        f"📌 Статус: Новый"
+    )
 
     await callback.message.answer(
         f"✅ ОПЛАТА УСПЕШНА!\n"
