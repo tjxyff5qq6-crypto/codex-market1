@@ -759,6 +759,7 @@ async def profile(callback: CallbackQuery):
         )
     )
 
+
 @dp.callback_query(F.data == "balance_history")
 async def balance_history(callback: CallbackQuery):
     await callback.answer()
@@ -904,7 +905,14 @@ async def process_topup_amount(callback: CallbackQuery):
         f"Отправка подтверждения пока доступна только в тестовом режиме."
     )
 
-
+    await notify_admins(
+        f"🆕 Новая тестовая заявка на пополнение!\n\n"
+        f"🧾 Заявка №{transaction_id}\n"
+        f"👤 Пользователь: {user_id}\n"
+        f"💰 Сумма: {amount} ₽\n"
+        f"⏳ Статус: ожидает проверки\n\n"
+        f"⚠️ Тестовый режим. Реальный перевод не выполнялся."
+    )
 
     
 @dp.callback_query(F.data == "orders")
