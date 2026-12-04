@@ -759,6 +759,58 @@ async def profile(callback: CallbackQuery):
         )
     )
 
+@dp.callback_query(F.data == "balance_history")
+async def balance_history(callback: CallbackQuery):
+    await callback.answer()
+
+    user_id = callback.from_user.id
+
+    async with pool.acquire() as conn:
+        transactions = await conn.fetch("""
+            SELECT id, amount, transaction_type, status, description, created_at
+            FROM balance_transactions
+            WHERE user_id = $1
+            ORDER BY created_at DESC
+            LIMIT 10
+        """, user_id)
+
+    if not transactions:
+        text = "📜 История операций пока пуста."
+    else:
+        text = "📜 История операций:\n\n"
+
+        for tx in transactions:
+            operation = (
+                "Пополнение" if tx["transaction_type"] == "deposit"
+                else "Покупка" if tx["transaction_type"] == "purchase"
+                else "Возврат"
+            )
+
+            status = {
+                "pending": "⏳ Ожидает проверки",
+                "completed": "✅ Выполнено",
+                "rejected": "❌ Отклонено"
+            }.get(tx["status"], "Неизвестно")
+
+            text += (
+                f"🧾 Операция №{tx['id']}\n"
+                f"Тип: {operation}\n"
+                f"Сумма: {tx['amount']} ₽\n"
+                f"Статус: {status}\n\n"
+            )
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="⬅️ Назад в кабинет",
+            callback_data="profile"
+        )]
+    ])
+
+    await callback.message.edit_text(
+        text,
+        reply_markup=keyboard
+    )
+
 
 
 @dp.callback_query(F.data == "balance_topup")
