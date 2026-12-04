@@ -707,6 +707,58 @@ async def successful_payment(message: Message):
         f"Сумма: {payment.total_amount} Stars"
     )
 
+
+@dp.callback_query(F.data == "profile")
+async def profile(callback: CallbackQuery):
+    await callback.answer()
+
+    user_id = callback.from_user.id
+
+    balance = await get_user_balance(user_id)
+
+    async with pool.acquire() as conn:
+        stats = await conn.fetchrow("""
+            SELECT
+                COUNT(*) AS total_orders,
+                COUNT(*) FILTER (
+                    WHERE status = 'done'
+                ) AS completed_orders
+            FROM store_orders
+            WHERE user_id = $1
+        """, user_id)
+
+    result = (
+        "👤 Личный кабинет\n\n"
+        f"🆔 ID: {user_id}\n"
+        f"💰 Баланс: {balance} ₽\n\n"
+        "📊 Твоя статистика:\n"
+        f"📦 Всего заказов: {stats['total_orders']}\n"
+        f"✅ Выполнено заказов: {stats['completed_orders']}\n"
+    )
+
+    keyboard = [
+        [InlineKeyboardButton(
+            text="💰 Пополнить баланс",
+            callback_data="balance_topup"
+        )],
+        [InlineKeyboardButton(
+            text="📜 История операций",
+            callback_data="balance_history"
+        )],
+        [InlineKeyboardButton(
+            text="⬅️ Главное меню",
+            callback_data="home"
+        )]
+    ]
+
+    await callback.message.edit_text(
+        result,
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=keyboard
+        )
+    )
+
+
     
 @dp.callback_query(F.data == "orders")
 async def orders(callback: CallbackQuery):
