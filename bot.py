@@ -46,7 +46,6 @@ PRODUCTS = {
         "min_quantity": 5,
         "image": "images/codex.png",
         "description": (
-            "💻 Codex GPT-6.2 • CODEX • API\n\n"
             "🚀 Доступ к Codex через API.\n\n"
             "💰 Цена: 150 ₽ за 1 штуку\n"
             "📦 Минимальный заказ: 5 штук\n"
