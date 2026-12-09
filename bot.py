@@ -363,6 +363,7 @@ async def catalog(callback: CallbackQuery):
 
 
 
+
 @dp.callback_query(F.data.startswith("product:"))
 async def product(callback: CallbackQuery):
     await callback.answer()
@@ -373,35 +374,49 @@ async def product(callback: CallbackQuery):
         return
 
     item = PRODUCTS[key]
+    price = int(item["rub_price"])
+    min_quantity = int(item["min_quantity"])
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(
-            text="⭐ Оплатить звёздами",
-            callback_data=f"order:{key}"
-        )],
-        [InlineKeyboardButton(
-            text="🏦 По реквизитам",
-            callback_data=f"bank:{key}"
-        )],
-        [InlineKeyboardButton(
-            text="💳 Оплатить с баланса",
-            callback_data=f"balance_pay:{key}"
-        )],
-        [InlineKeyboardButton(
-            text="⬅️ К каталогу",
-            callback_data="catalog"
-        )]
+        [
+            InlineKeyboardButton(
+                text="5 шт. -- 750 ₽",
+                callback_data=f"quantity:{key}:5"
+            ),
+            InlineKeyboardButton(
+                text="10 шт. -- 1500 ₽",
+                callback_data=f"quantity:{key}:10"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="15 шт. -- 2250 ₽",
+                callback_data=f"quantity:{key}:15"
+            ),
+            InlineKeyboardButton(
+                text="20 шт. -- 3000 ₽",
+                callback_data=f"quantity:{key}:20"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="⬅️ К каталогу",
+                callback_data="catalog"
+            )
+        ]
     ])
 
     caption = (
-    f"📦 {item['name']}\n\n"
-    f"{item['description']}\n\n"
-    f"💰 Цена: {item['rub_price']} ₽\n\n"
-    "Выбери способ оплаты:"
-)
+        f"📦 {item['name']}\n\n"
+        f"{item['description']}\n\n"
+        f"💰 Цена за штуку: {price} ₽\n"
+        f"📦 Минимальный заказ: {min_quantity} шт.\n\n"
+        f"Выберите количество:"
+    )
 
     try:
         from aiogram.types import FSInputFile
+
         photo = FSInputFile(item["image"])
 
         await callback.message.answer_photo(
@@ -409,12 +424,73 @@ async def product(callback: CallbackQuery):
             caption=caption,
             reply_markup=keyboard
         )
+
     except Exception:
         await callback.message.answer(
             caption,
             reply_markup=keyboard
         )
 
+
+
+@dp.callback_query(F.data.startswith("quantity:"))
+async def select_quantity(callback: CallbackQuery):
+    await callback.answer()
+
+    try:
+        _, key, quantity_str = callback.data.split(":")
+        quantity = int(quantity_str)
+    except (ValueError, TypeError):
+        return
+
+    if key not in PRODUCTS:
+        return
+
+    item = PRODUCTS[key]
+
+    min_quantity = int(item["min_quantity"])
+    price = int(item["rub_price"])
+
+    if quantity not in (5, 10, 15, 20):
+    await callback.message.answer(
+        "❌ Доступное количество: 5, 10, 15 или 20 штук."
+    )
+    return
+
+    total_amount = quantity * price
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="🏦 По реквизитам",
+                callback_data=f"bank:{key}:{quantity}"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="💳 Оплатить с баланса",
+                callback_data=f"balance_pay:{key}:{quantity}"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="⬅️ Назад",
+                callback_data=f"product:{key}"
+            )
+        ]
+    ])
+
+    await callback.message.answer(
+        f"📦 ЗАКАЗ CODEX\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"💻 Товар: {item['name']}\n"
+        f"📦 Количество: {quantity} шт.\n"
+        f"💰 Цена за штуку: {price} ₽\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"💳 ИТОГО: {total_amount} ₽\n\n"
+        f"Выберите способ оплаты:",
+        reply_markup=keyboard
+    )
 
 
 
@@ -454,16 +530,32 @@ async def create_order(callback: CallbackQuery):
 
 
 
+
 @dp.callback_query(F.data.startswith("bank:"))
 async def bank_payment(callback: CallbackQuery):
     await callback.answer()
 
-    key = callback.data.split(":", 1)[1]
+    try:
+        _, key, quantity_str = callback.data.split(":")
+        quantity = int(quantity_str)
+    except (ValueError, TypeError):
+        return
 
     if key not in PRODUCTS:
         return
 
     item = PRODUCTS[key]
+
+    min_quantity = int(item["min_quantity"])
+    price = int(item["rub_price"])
+
+    if quantity not in (5, 10, 15, 20) or price <= 0:
+    await callback.message.answer(
+        "❌ Некорректное количество или стоимость товара."
+    )
+    return
+
+    total_amount = quantity * price
 
     async with pool.acquire() as conn:
         order_id = await conn.fetchval("""
@@ -471,15 +563,19 @@ async def bank_payment(callback: CallbackQuery):
                 user_id,
                 product_key,
                 product_name,
-                payment_method
+                payment_method,
+                quantity,
+                total_amount
             )
-            VALUES ($1, $2, $3, $4)
+            VALUES ($1, $2, $3, $4, $5, $6)
             RETURNING id
         """,
             callback.from_user.id,
             key,
             item["name"],
-            "bank"
+            "bank",
+            quantity,
+            total_amount
         )
 
     receipt_wait[callback.from_user.id] = order_id
@@ -492,33 +588,44 @@ async def bank_payment(callback: CallbackQuery):
         f"💳 Карта: XXXX XXXX XXXX XXXX\n"
         f"👤 Получатель: IVAN IVANOV\n\n"
         f"📦 Товар: {item['name']}\n"
-        f"💰 Стоимость: {item['rub_price']} ₽\n"
+        f"📦 Количество: {quantity} шт.\n"
+        f"💰 Цена за штуку: {price} ₽\n"
+        f"💳 Итого: {total_amount} ₽\n"
         f"🧾 Заказ №{order_id}\n\n"
         f"⚠️ ПЕРЕВОДЫ ПОКА ОТКЛЮЧЕНЫ\n"
         f"🕖 Действующих реквизитов пока нет.\n\n"
-        f"🧾 ОТПРАВЬ ЧЕК ИЛИ СКРИНШОТ ЧЕКА НА ПРОВЕРКУ "
-    
+        f"🧾 ОТПРАВЬ ЧЕК ИЛИ СКРИНШОТ ЧЕКА НА ПРОВЕРКУ"
     )
+
+
 
 
 @dp.callback_query(F.data.startswith("balance_pay:"))
 async def balance_pay(callback: CallbackQuery):
     await callback.answer()
 
-    key = callback.data.split(":", 1)[1]
+    try:
+        _, key, quantity_str = callback.data.split(":")
+        quantity = int(quantity_str)
+    except (ValueError, TypeError):
+        return
 
     if key not in PRODUCTS:
         return
 
     item = PRODUCTS[key]
     user_id = callback.from_user.id
-    amount = int(item["rub_price"])
 
-    if amount <= 0:
-        await callback.message.answer(
-            "❌ Некорректная стоимость товара."
-        )
-        return
+    min_quantity = int(item["min_quantity"])
+    price = int(item["rub_price"])
+
+    if quantity not in (5, 10, 15, 20) or price <= 0:
+    await callback.message.answer(
+        "❌ Некорректное количество или стоимость товара."
+    )
+    return
+
+    amount = quantity * price
 
     async with pool.acquire() as conn:
         async with conn.transaction():
@@ -546,17 +653,29 @@ async def balance_pay(callback: CallbackQuery):
                         product_name,
                         status,
                         payment_method,
-                        paid_at
+                        paid_at,
+                        quantity,
+                        total_amount
                     )
-                    VALUES ($1, $2, $3, 'new', 'balance', NOW())
+                    VALUES (
+                        $1, $2, $3,
+                        'new', 'balance', NOW(), $4, $5
+                    )
                     RETURNING id
-                """, user_id, key, item["name"])
+                """,
+                    user_id,
+                    key,
+                    item["name"],
+                    quantity,
+                    amount
+                )
 
     if new_balance is None:
         balance = await get_user_balance(user_id)
 
         await callback.message.answer(
             f"❌ Недостаточно средств.\n\n"
+            f"📦 Количество: {quantity} шт.\n"
             f"💰 Стоимость: {amount} ₽\n"
             f"💳 Ваш баланс: {balance} ₽"
         )
@@ -568,6 +687,7 @@ async def balance_pay(callback: CallbackQuery):
         f"🧾 Заказ №{order_id}\n"
         f"👤 Покупатель: {user_id}\n"
         f"📦 Товар: {item['name']}\n"
+        f"📦 Количество: {quantity} шт.\n"
         f"💰 Сумма: {amount} ₽\n"
         f"💳 Способ оплаты: Баланс\n"
         f"📌 Статус: Новый"
@@ -577,11 +697,13 @@ async def balance_pay(callback: CallbackQuery):
         f"✅ ОПЛАТА УСПЕШНА!\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"📦 Товар: {item['name']}\n"
+        f"📦 Количество: {quantity} шт.\n"
         f"🧾 Заказ №{order_id}\n"
         f"💰 Списано: {amount} ₽\n"
         f"💳 Остаток: {new_balance} ₽\n\n"
         f"📌 Статус заказа: Новый"
     )
+
 
 
 
@@ -1463,6 +1585,7 @@ async def help_menu(callback: CallbackQuery):
 
 
 
+
 @dp.callback_query(F.data == "admin_orders")
 async def admin_orders(callback: CallbackQuery):
     await callback.answer()
@@ -1472,7 +1595,13 @@ async def admin_orders(callback: CallbackQuery):
 
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
-            SELECT id, user_id, product_name, status
+            SELECT
+                id,
+                user_id,
+                product_name,
+                status,
+                quantity,
+                total_amount
             FROM store_orders
             ORDER BY
                 CASE WHEN status = 'new' THEN 0 ELSE 1 END,
@@ -1507,7 +1636,12 @@ async def admin_orders(callback: CallbackQuery):
 
         keyboard.append([
             InlineKeyboardButton(
-                text=f"№{r['id']} — {buyer_name} — {STATUSES.get(r['status'], r['status'])}",
+                text=(
+                    f"№{r['id']} -- {buyer_name} -- "
+                    f"{r['quantity']} шт. -- "
+                    f"{r['total_amount']} ₽ -- "
+                    f"{STATUSES.get(r['status'], r['status'])}"
+                ),
                 callback_data=f"admin_order:{r['id']}"
             )
         ])
@@ -1525,6 +1659,7 @@ async def admin_orders(callback: CallbackQuery):
             inline_keyboard=keyboard
         )
     )
+
 
 @dp.callback_query(F.data == "admin_new_orders")
 async def admin_new_orders(callback: CallbackQuery):
@@ -1735,6 +1870,7 @@ async def admin_settings(callback: CallbackQuery):
         reply_markup=keyboard
     )
 
+
 @dp.callback_query(F.data.startswith("admin_order:"))
 async def admin_order(callback: CallbackQuery):
     await callback.answer()
@@ -1742,7 +1878,10 @@ async def admin_order(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
         return
 
-    order_id = int(callback.data.split(":")[1])
+    try:
+        order_id = int(callback.data.split(":")[1])
+    except (ValueError, IndexError):
+        return
 
     async with pool.acquire() as conn:
         row = await conn.fetchrow("""
@@ -1756,6 +1895,10 @@ async def admin_order(callback: CallbackQuery):
         return
 
     status = STATUSES.get(row["status"], row["status"])
+
+    quantity = row["quantity"] or 1
+    total_amount = row["total_amount"] or 0
+    price = total_amount // quantity if quantity else 0
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
@@ -1785,13 +1928,20 @@ async def admin_order(callback: CallbackQuery):
     ])
 
     await callback.message.edit_text(
-        f"📦 Заказ №{order_id}\n\n"
+        f"📦 Заказ №{order_id}\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
         f"Товар: {row['product_name']}\n"
+        f"Количество: {quantity} шт.\n"
+        f"Цена за штуку: {price} ₽\n"
+        f"Итого: {total_amount} ₽\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
         f"Покупатель: {row['user_id']}\n"
         f"Статус: {status}\n"
         f"Сообщение: {row['delivery_note'] or 'Нет'}",
         reply_markup=keyboard
     )
+
+
 
 
 @dp.callback_query(F.data.startswith("status:"))
@@ -1802,7 +1952,11 @@ async def change_status(callback: CallbackQuery):
 
     await callback.answer()
 
-    _, order_id, new_status = callback.data.split(":")
+    try:
+        _, order_id_str, new_status = callback.data.split(":")
+        order_id = int(order_id_str)
+    except (ValueError, TypeError):
+        return
 
     if new_status not in STATUSES:
         return
@@ -1813,8 +1967,12 @@ async def change_status(callback: CallbackQuery):
                 UPDATE store_orders
                 SET status = $1, updated_at = NOW()
                 WHERE id = $2
-                RETURNING user_id, product_name
-            """, new_status, int(order_id))
+                RETURNING
+                    user_id,
+                    product_name,
+                    quantity,
+                    total_amount
+            """, new_status, order_id)
 
             if row:
                 await conn.execute("""
@@ -1822,7 +1980,7 @@ async def change_status(callback: CallbackQuery):
                         order_id, status
                     )
                     VALUES ($1, $2)
-                """, int(order_id), new_status)
+                """, order_id, new_status)
 
     if row:
         try:
@@ -1830,6 +1988,8 @@ async def change_status(callback: CallbackQuery):
                 row["user_id"],
                 f"📦 Обновление заказа №{order_id}\n\n"
                 f"Товар: {row['product_name']}\n"
+                f"Количество: {row['quantity']} шт.\n"
+                f"Сумма: {row['total_amount']} ₽\n"
                 f"Новый статус: {STATUSES[new_status]}"
             )
         except Exception:
@@ -1842,6 +2002,10 @@ async def change_status(callback: CallbackQuery):
         await callback.message.answer("Заказ не найден.")
 
 
+
+
+delivery_wait_order = {}
+
 @dp.callback_query(F.data.startswith("deliver:"))
 async def deliver_start(callback: CallbackQuery):
     await callback.answer()
@@ -1849,8 +2013,13 @@ async def deliver_start(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
         return
 
-    order_id = int(callback.data.split(":")[1])
+    try:
+        order_id = int(callback.data.split(":")[1])
+    except (ValueError, IndexError):
+        return
+
     delivery_wait.add(callback.from_user.id)
+    delivery_wait_order[callback.from_user.id] = order_id
 
     await callback.message.answer(
         f"Напиши сообщение для покупателя по заказу №{order_id}.\n"
@@ -1858,13 +2027,6 @@ async def deliver_start(callback: CallbackQuery):
         "Для отмены напиши /cancel_delivery"
     )
 
-    delivery_wait.discard(callback.from_user.id)
-    delivery_wait.add(callback.from_user.id)
-    # Сохраняем номер заказа для следующего сообщения
-    delivery_wait_order[callback.from_user.id] = order_id
-
-
-delivery_wait_order = {}
 
 
 @dp.message(Command("cancel_delivery"))
@@ -1872,6 +2034,7 @@ async def cancel_delivery(message: Message):
     delivery_wait.discard(message.from_user.id)
     delivery_wait_order.pop(message.from_user.id, None)
     await message.answer("Выдача отменена.")
+
 
 
 @dp.message(F.photo)
@@ -1893,7 +2056,7 @@ async def handle_receipt_photo(message: Message):
               AND user_id = $3
               AND payment_method = 'bank'
               AND status = 'new'
-            RETURNING product_name
+            RETURNING product_name, quantity, total_amount
         """, file_id, order_id, user_id)
 
     if not row:
@@ -1912,8 +2075,11 @@ async def handle_receipt_photo(message: Message):
                 photo=file_id,
                 caption=(
                     f"🧾 Тестовое изображение\n"
+                    f"━━━━━━━━━━━━━━━━━━\n"
                     f"Заказ №{order_id}\n"
                     f"Товар: {row['product_name']}\n"
+                    f"Количество: {row['quantity']} шт.\n"
+                    f"Сумма: {row['total_amount']} ₽\n"
                     f"Покупатель: {user_id}"
                 )
             )
@@ -1937,14 +2103,22 @@ async def handle_receipt_photo(message: Message):
 
 
 
+
 @dp.message()
 async def handle_text(message: Message):
     user_id = message.from_user.id
     text_value = message.text or ""
 
     if user_id in ADMIN_IDS and user_id in delivery_wait:
-        order_id = delivery_wait_order.pop(user_id, None)
-        delivery_wait.discard(user_id)
+
+    if not text_value.strip():
+        await message.answer(
+            "❌ Отправь именно текстовое сообщение для покупателя."
+        )
+        return
+
+    order_id = delivery_wait_order.pop(user_id, None)
+    delivery_wait.discard(user_id)
 
         if order_id is None:
             await message.answer("Заказ не найден.")
