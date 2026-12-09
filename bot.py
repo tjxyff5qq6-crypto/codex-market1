@@ -2114,16 +2114,17 @@ async def handle_text(message: Message):
     user_id = message.from_user.id
     text_value = message.text or ""
 
+    
     if user_id in ADMIN_IDS and user_id in delivery_wait:
 
-    if not text_value.strip():
-        await message.answer(
-            "❌ Отправь именно текстовое сообщение для покупателя."
-        )
-        return
+        if not text_value.strip():
+            await message.answer(
+                "❌ Отправь именно текстовое сообщение для покупателя."
+            )
+            return
 
-    order_id = delivery_wait_order.pop(user_id, None)
-    delivery_wait.discard(user_id)
+        order_id = delivery_wait_order.pop(user_id, None)
+        delivery_wait.discard(user_id)
 
         if order_id is None:
             await message.answer("Заказ не найден.")
@@ -2149,6 +2150,7 @@ async def handle_text(message: Message):
         else:
             await message.answer("Заказ не найден.")
         return
+
 
     # Ответ администратора на сообщение покупателя
     if user_id in ADMIN_IDS and message.reply_to_message:
