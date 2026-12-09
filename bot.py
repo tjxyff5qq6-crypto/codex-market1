@@ -37,50 +37,25 @@ pool = None
 
 
 
+
 PRODUCTS = {
-    "chatgpt": {
-        "name": "ChatGPT Plus",
-        "price": 450,
-        "rub_price": 450,
-        "image": "images/chatgpt_plus.png",
+    "codex": {
+        "name": "Codex GPT-6.2 • CODEX • API",
+        "price": 150,
+        "rub_price": 150,
+        "min_quantity": 5,
+        "image": "images/codex.png",
         "description": (
-            "🤖 ChatGPT Plus\n\n"
-            "Узнайте об официальных возможностях ChatGPT.\n\n"
-            "✨ Помощь с текстами и идеями\n"
-            "📚 Объяснение сложных тем\n"
-            "💡 Работа с разными задачами\n\n"
-            "ℹ️ Информация об официальных вариантах доступа."
-        )
-    },
-    "claude": {
-        "name": "Claude Code",
-        "price": 500,
-        "rub_price": 500,
-        "image": "images/claude_code.png",
-        "description": (
-            "🧠 Claude Code\n\n"
-            "ИИ-помощник для работы с программным кодом.\n\n"
-            "💻 Помощь в программировании\n"
-            "🔍 Анализ и объяснение кода\n"
-            "⚙️ Работа над проектами\n\n"
-            "ℹ️ Информация об официальных способах доступа."
-        )
-    },
-    "telegram": {
-        "name": "Telegram Premium",
-        "price": 600,
-        "rub_price": 600,
-        "image": "images/telegram_premium.png",
-        "description": (
-            "⭐ Telegram Premium\n\n"
-            "Дополнительные возможности Telegram.\n\n"
-            "🚀 Расширенные функции приложения\n"
-            "🎨 Дополнительные настройки\n"
-            "✨ Больше возможностей общения\n\n"
-            "ℹ️ Информация об официальной подписке."
+            "💻 Codex GPT-6.2 • CODEX • API\n\n"
+            "🚀 Доступ к Codex через API.\n\n"
+            "💰 Цена: 150 ₽ за 1 штуку\n"
+            "📦 Минимальный заказ: 5 штук\n"
+            "🧾 Минимальная сумма: 750 ₽\n\n"
+            "✨ Выберите необходимое количество."
         )
     }
 }
+
 
 
 STATUSES = {
