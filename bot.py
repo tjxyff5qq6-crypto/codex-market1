@@ -433,6 +433,7 @@ async def product(callback: CallbackQuery):
 
 
 
+
 @dp.callback_query(F.data.startswith("quantity:"))
 async def select_quantity(callback: CallbackQuery):
     await callback.answer()
@@ -451,13 +452,11 @@ async def select_quantity(callback: CallbackQuery):
     min_quantity = int(item["min_quantity"])
     price = int(item["rub_price"])
 
-    
-if quantity not in (5, 10, 15, 20):
-    await callback.message.answer(
-        "❌ Доступное количество: 5, 10, 15 или 20 штук."
-    )
-    return
-
+    if quantity not in (5, 10, 15, 20):
+        await callback.message.answer(
+            "❌ Доступное количество: 5, 10, 15 или 20 штук."
+        )
+        return
 
     total_amount = quantity * price
 
@@ -493,6 +492,7 @@ if quantity not in (5, 10, 15, 20):
         f"Выберите способ оплаты:",
         reply_markup=keyboard
     )
+
 
 
 
