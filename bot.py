@@ -623,11 +623,12 @@ async def balance_pay(callback: CallbackQuery):
     min_quantity = int(item["min_quantity"])
     price = int(item["rub_price"])
 
-        if quantity not in (5, 10, 15, 20) or price <= 0:
+    if quantity not in (5, 10, 15, 20) or price <= 0:
         await callback.message.answer(
             "❌ Некорректное количество или стоимость товара."
         )
         return
+
 
     amount = quantity * price
 
