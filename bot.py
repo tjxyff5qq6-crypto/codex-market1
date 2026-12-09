@@ -451,11 +451,13 @@ async def select_quantity(callback: CallbackQuery):
     min_quantity = int(item["min_quantity"])
     price = int(item["rub_price"])
 
-    if quantity not in (5, 10, 15, 20):
+    
+if quantity not in (5, 10, 15, 20):
     await callback.message.answer(
         "❌ Доступное количество: 5, 10, 15 или 20 штук."
     )
     return
+
 
     total_amount = quantity * price
 
