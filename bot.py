@@ -594,9 +594,7 @@ async def bank_payment(callback: CallbackQuery):
         f"📦 Количество: {quantity} шт.\n"
         f"💰 Цена за штуку: {price} ₽\n"
         f"💳 Итого: {total_amount} ₽\n"
-        f"🧾 Заказ №{order_id}\n\n"
-        f"⚠️ ПЕРЕВОДЫ ПОКА ОТКЛЮЧЕНЫ\n"
-        f"🕖 Действующих реквизитов пока нет.\n\n"
+        f"🧾 Заказ №{order_id}\n\n" "
         f"🧾 ОТПРАВЬ ЧЕК ИЛИ СКРИНШОТ ЧЕКА НА ПРОВЕРКУ"
     )
 
@@ -1108,9 +1106,7 @@ async def process_topup_amount(callback: CallbackQuery):
         f"👤 Получатель: IVAN IVANOV\n\n"
         f"💰 Сумма: {amount} ₽\n"
         f"🧾 Заявка №{transaction_id}\n\n"
-        f"⚠️ ПЕРЕВОДЫ ПОКА ОТКЛЮЧЕНЫ\n"
-        f"🕖 Действующих реквизитов пока нет.\n\n"
-        f"Отправка подтверждения пока доступна только в тестовом режиме."
+        f"Отправка подтверждения доступна\n\n
     )
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
