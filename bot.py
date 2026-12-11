@@ -595,7 +595,7 @@ async def bank_payment(callback: CallbackQuery):
         f"💰 Цена за штуку: {price} ₽\n"
         f"💳 Итого: {total_amount} ₽\n"
         f"🧾 Заказ №{order_id}\n\n"
-        f"🧾 ОТПРАВЬ ЧЕК ИЛИ СКРИНШОТ ЧЕКА НА ПРОВЕРКУ"
+        f"🧾 ОТПРАВЬ СКРИНШОТ ЧЕКА НА ПРОВЕРКУ"
     )
 
 
@@ -1112,7 +1112,7 @@ async def process_topup_amount(callback: CallbackQuery):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(
-                text="✅ Подтвердить (тест)",
+                text="✅ Подтвердить",
                 callback_data=f"topup_approve:{transaction_id}"
             ),
             InlineKeyboardButton(
@@ -1123,12 +1123,11 @@ async def process_topup_amount(callback: CallbackQuery):
     ])
 
     await notify_admins(
-        f"🆕 Новая тестовая заявка на пополнение!\n\n"
+        f"🆕 Новая заявка на пополнение!\n\n"
         f"🧾 Заявка №{transaction_id}\n"
         f"👤 Пользователь: {user_id}\n"
         f"💰 Сумма: {amount} ₽\n"
         f"⏳ Статус: ожидает проверки\n\n"
-        f"⚠️ Тестовый режим. Реальный перевод не выполнялся.",
         reply_markup=keyboard
     )
 
@@ -2074,7 +2073,7 @@ async def handle_receipt_photo(message: Message):
                 admin_id,
                 photo=file_id,
                 caption=(
-                    f"🧾 Тестовое изображение\n"
+                    f"🧾 изображение\n"
                     f"━━━━━━━━━━━━━━━━━━\n"
                     f"Заказ №{order_id}\n"
                     f"Товар: {row['product_name']}\n"
