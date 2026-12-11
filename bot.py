@@ -594,7 +594,7 @@ async def bank_payment(callback: CallbackQuery):
         f"📦 Количество: {quantity} шт.\n"
         f"💰 Цена за штуку: {price} ₽\n"
         f"💳 Итого: {total_amount} ₽\n"
-        f"🧾 Заказ №{order_id}\n\n" "
+        f"🧾 Заказ №{order_id}\n\n"
         f"🧾 ОТПРАВЬ ЧЕК ИЛИ СКРИНШОТ ЧЕКА НА ПРОВЕРКУ"
     )
 
