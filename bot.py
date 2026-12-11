@@ -1127,7 +1127,7 @@ async def process_topup_amount(callback: CallbackQuery):
         f"🧾 Заявка №{transaction_id}\n"
         f"👤 Пользователь: {user_id}\n"
         f"💰 Сумма: {amount} ₽\n"
-        f"⏳ Статус: ожидает проверки\n\n"
+        f"⏳ Статус: ожидает проверки\n\n",
         reply_markup=keyboard
     )
 
