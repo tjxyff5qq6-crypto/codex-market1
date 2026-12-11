@@ -1106,7 +1106,7 @@ async def process_topup_amount(callback: CallbackQuery):
         f"👤 Получатель: IVAN IVANOV\n\n"
         f"💰 Сумма: {amount} ₽\n"
         f"🧾 Заявка №{transaction_id}\n\n"
-        f"Отправка подтверждения доступна\n\n
+        f"Отправка подтверждения доступна\n\n"
     )
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
