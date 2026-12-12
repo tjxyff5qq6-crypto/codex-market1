@@ -581,7 +581,9 @@ async def start(message: Message):
             referrer_id = None
     async with pool.acquire() as conn:
         await conn.execute("INSERT INTO user_profiles (user_id, referred_by) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING", message.from_user.id, referrer_id if referrer_id and referrer_id != message.from_user.id else None)
-    welcome = await get_store_setting("welcome_text", "Добро пожаловать!")
+    async with pool.acquire() as conn:
+        welcome = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key = $1", "welcome_text")
+    welcome = welcome or "Добро пожаловать!"
     await message.answer(f"👋 {welcome}\n\nВыбери нужный раздел:", reply_markup=main_keyboard())
 
 
