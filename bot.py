@@ -41,6 +41,7 @@ PORT = int(os.getenv("PORT", "10000"))
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
 pool = None
+broadcast_tasks = set()
 
 
 def token_cipher():
@@ -651,6 +652,23 @@ async def init_db():
                 unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, achievement_key)
             )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS admin_broadcast_jobs (
+                id BIGSERIAL PRIMARY KEY,
+                admin_id BIGINT NOT NULL,
+                message TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'queued',
+                total INTEGER NOT NULL DEFAULT 0,
+                sent INTEGER NOT NULL DEFAULT 0,
+                failed INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                finished_at TIMESTAMPTZ
+            )
+        """)
+        await conn.execute("""
+            UPDATE admin_broadcast_jobs SET status='interrupted', finished_at=NOW()
+            WHERE status IN ('queued','running')
         """)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS telegram_users (
@@ -4596,6 +4614,104 @@ async def miniapp_admin_balance_credit_api(request):
     })
 
 
+
+
+async def run_broadcast_job(job_id: int):
+    try:
+        async with pool.acquire() as conn:
+            job = await conn.fetchrow("SELECT message FROM admin_broadcast_jobs WHERE id=$1", job_id)
+            users = await conn.fetch("SELECT user_id FROM telegram_users ORDER BY user_id")
+            await conn.execute(
+                "UPDATE admin_broadcast_jobs SET status='running', total=$2 WHERE id=$1",
+                job_id, len(users)
+            )
+        sent_count = 0
+        failed_count = 0
+        for row in users:
+            try:
+                await bot.send_message(int(row["user_id"]), job["message"])
+                sent_count += 1
+            except Exception as exc:
+                failed_count += 1
+                logging.info("Broadcast %s failed for user %s: %s", job_id, row["user_id"], exc)
+            if (sent_count + failed_count) % 20 == 0:
+                async with pool.acquire() as conn:
+                    await conn.execute(
+                        "UPDATE admin_broadcast_jobs SET sent=$2, failed=$3 WHERE id=$1",
+                        job_id, sent_count, failed_count
+                    )
+            await asyncio.sleep(0.05)
+        async with pool.acquire() as conn:
+            await conn.execute("""
+                UPDATE admin_broadcast_jobs
+                SET status='done', sent=$2, failed=$3, finished_at=NOW()
+                WHERE id=$1
+            """, job_id, sent_count, failed_count)
+    except Exception:
+        logging.exception("Broadcast job %s failed", job_id)
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE admin_broadcast_jobs SET status='failed', sent=$2, failed=$3, finished_at=NOW() WHERE id=$1",
+                    job_id, sent_count if 'sent_count' in locals() else 0,
+                    failed_count if 'failed_count' in locals() else 0
+                )
+        except Exception:
+            logging.exception("Could not mark broadcast job %s failed", job_id)
+
+
+async def miniapp_admin_broadcast_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    message_text = data.get("message")
+    if not isinstance(message_text, str) or not message_text.strip() or len(message_text.strip()) > 3000:
+        return web.json_response({"ok": False, "error": "invalid_message"}, status=400)
+    async with pool.acquire() as conn:
+        recipients = await conn.fetchval("SELECT COUNT(*) FROM telegram_users")
+        if not recipients:
+            return web.json_response({"ok": False, "error": "no_recipients"}, status=409)
+        job_id = await conn.fetchval("""
+            INSERT INTO admin_broadcast_jobs(admin_id, message, total)
+            VALUES($1, $2, $3) RETURNING id
+        """, admin_id, message_text.strip(), int(recipients))
+    task = asyncio.create_task(run_broadcast_job(int(job_id)))
+    broadcast_tasks.add(task)
+    task.add_done_callback(broadcast_tasks.discard)
+    return web.json_response({"ok": True, "job_id": int(job_id), "total": int(recipients)})
+
+
+async def miniapp_admin_broadcast_status_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    try:
+        job_id = int(request.query.get("job_id", "0"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_job_id"}, status=400)
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("""
+            SELECT id, status, total, sent, failed
+            FROM admin_broadcast_jobs WHERE id=$1 AND admin_id=$2
+        """, job_id, admin_id)
+    if not row:
+        return web.json_response({"ok": False, "error": "job_not_found"}, status=404)
+    return web.json_response({
+        "ok": True, "job_id": int(row["id"]), "status": row["status"],
+        "total": int(row["total"]), "sent": int(row["sent"]), "failed": int(row["failed"])
+    })
+
+
 async def miniapp_support_api(request):
     try:
         data = await request.json()
@@ -4870,6 +4986,8 @@ app.router.add_post("/miniapp/support", miniapp_support_api)
 app.router.add_get("/miniapp/support/chat", miniapp_support_chat_api)
 app.router.add_post("/miniapp/tokens/import", miniapp_tokens_import_api)
 app.router.add_post("/miniapp/admin/balance-credit", miniapp_admin_balance_credit_api)
+app.router.add_post("/miniapp/admin/broadcast", miniapp_admin_broadcast_api)
+app.router.add_get("/miniapp/admin/broadcast/status", miniapp_admin_broadcast_status_api)
 app.router.add_post("/miniapp/cases/open", miniapp_cases_open_api)
 app.router.add_post("/miniapp/admin/cases/paid-toggle", miniapp_admin_paid_case_toggle_api)
 app.router.add_get(
