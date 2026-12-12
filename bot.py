@@ -522,6 +522,17 @@ async def init_db():
                 completed_at TIMESTAMPTZ
             )
         """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS admin_balance_adjustments (
+                id BIGSERIAL PRIMARY KEY,
+                operation_key TEXT NOT NULL UNIQUE,
+                admin_id BIGINT NOT NULL,
+                target_user_id BIGINT NOT NULL,
+                amount BIGINT NOT NULL CHECK (amount > 0),
+                description TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS bot_user_states (
@@ -3997,6 +4008,98 @@ async def miniapp_tokens_import_api(request):
     })
 
 
+async def miniapp_admin_balance_credit_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+
+    try:
+        target_user_id = int(data.get("user_id"))
+        amount = int(data.get("amount"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_user_or_amount"}, status=400)
+    operation_key = data.get("operation_key")
+    description = data.get("description", "")
+    if target_user_id <= 0 or amount < 1 or amount > 1000000:
+        return web.json_response({"ok": False, "error": "invalid_user_or_amount"}, status=400)
+    if not isinstance(operation_key, str) or not (16 <= len(operation_key) <= 100):
+        return web.json_response({"ok": False, "error": "invalid_operation_key"}, status=400)
+    if not isinstance(description, str) or len(description) > 200:
+        return web.json_response({"ok": False, "error": "invalid_description"}, status=400)
+
+    description = description.strip() or "Ручное начисление администратором"
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                inserted = await conn.fetchval("""
+                    INSERT INTO admin_balance_adjustments
+                        (operation_key, admin_id, target_user_id, amount, description)
+                    VALUES ($1, $2, $3, $4, $5)
+                    ON CONFLICT (operation_key) DO NOTHING
+                    RETURNING id
+                """, operation_key, admin_id, target_user_id, amount, description)
+                if not inserted:
+                    current_balance = await conn.fetchval(
+                        "SELECT balance FROM user_balances WHERE user_id=$1",
+                        target_user_id
+                    )
+                    return web.json_response({
+                        "ok": True, "duplicate": True,
+                        "balance": int(current_balance or 0),
+                        "user_id": target_user_id
+                    })
+
+                await conn.execute("""
+                    INSERT INTO user_balances (user_id, balance)
+                    VALUES ($1, 0)
+                    ON CONFLICT (user_id) DO NOTHING
+                """, target_user_id)
+                new_balance = await conn.fetchval("""
+                    UPDATE user_balances
+                    SET balance = balance + $2, updated_at = NOW()
+                    WHERE user_id = $1
+                    RETURNING balance
+                """, target_user_id, amount)
+                await conn.execute("""
+                    INSERT INTO balance_transactions
+                        (user_id, amount, transaction_type, status, description, completed_at)
+                    VALUES ($1, $2, 'deposit', 'completed', $3, NOW())
+                """, target_user_id, amount, description)
+                await conn.execute("""
+                    INSERT INTO admin_audit_log (admin_id, action, details)
+                    VALUES ($1, $2, $3)
+                """, admin_id, "balance_manual_credit",
+                    f"user_id={target_user_id}; amount={amount}; operation={operation_key}")
+    except Exception:
+        logging.exception("Admin balance credit failed")
+        return web.json_response({"ok": False, "error": "credit_failed"}, status=500)
+
+    try:
+        await bot.send_message(
+            target_user_id,
+            f"💰 На твой баланс DIGITAL AI начислено {amount} ₽.\n"
+            f"Комментарий: {description}\n"
+            f"Текущий баланс: {int(new_balance)} ₽"
+        )
+    except Exception:
+        logging.exception("Could not notify user %s about manual balance credit", target_user_id)
+
+    return web.json_response({
+        "ok": True, "duplicate": False,
+        "user_id": target_user_id, "amount": amount,
+        "balance": int(new_balance)
+    })
+
+
 async def miniapp_support_api(request):
     try:
         data = await request.json()
@@ -4192,6 +4295,7 @@ app.router.add_post("/miniapp/order", miniapp_order_api)
 app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
 app.router.add_post("/miniapp/support", miniapp_support_api)
 app.router.add_post("/miniapp/tokens/import", miniapp_tokens_import_api)
+app.router.add_post("/miniapp/admin/balance-credit", miniapp_admin_balance_credit_api)
 app.router.add_get(
     "/app",
     lambda request: web.FileResponse(os.path.join(os.path.dirname(__file__), "miniapp", "index.html"))
