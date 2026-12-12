@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#09090f">
+<title>DIGITAL AI</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#09090f;--panel:#141421;--panel2:#1c1b2c;--text:#f7f5ff;--muted:#9996ad;--accent:#9b6cff;--line:#29263a}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#35205d 0,transparent 55%),var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:20px 16px 30px}
+.wrap{max-width:520px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;margin:8px 0 24px}.brand{font-size:13px;letter-spacing:2px;color:#c5a9ff;font-weight:800}.pill{font-size:11px;color:#bba1ff;background:#241a39;border:1px solid #49336b;padding:7px 10px;border-radius:30px}
+h1{font-size:29px;line-height:1.1;margin:0 0 8px;letter-spacing:-.8px}.sub{color:var(--muted);line-height:1.5;margin:0 0 22px}
+.card{background:linear-gradient(145deg,#1b1930,#11111b);border:1px solid var(--line);border-radius:22px;padding:18px;box-shadow:0 16px 40px #0005}
+.product-art{height:145px;border-radius:16px;background:radial-gradient(circle at 50% 35%,#7544c9 0,#30204f 36%,#171323 75%);display:grid;place-items:center;margin-bottom:17px;overflow:hidden;position:relative}
+.product-art:before,.product-art:after{content:"";position:absolute;border:1px solid #b99aff55;border-radius:50%;width:190px;height:190px}
+.product-art:after{width:130px;height:130px}
+.logo{font-weight:900;font-size:35px;letter-spacing:-2px;text-shadow:0 4px 30px #b68aff;z-index:1}.eyebrow{font-size:11px;letter-spacing:1.7px;color:#bda2ff;font-weight:800}.name{font-size:20px;font-weight:800;margin:7px 0}.desc{color:var(--muted);font-size:13px;line-height:1.5;margin-bottom:16px}
+.price-row{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:15px;margin-top:10px}.price{font-size:24px;font-weight:850}.muted{font-size:12px;color:var(--muted)}
+.section{font-size:13px;font-weight:750;margin:22px 0 11px}.qty{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.qty button{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:13px;padding:13px 10px;font-weight:750;font-size:14px}.qty button.active{border-color:var(--accent);background:#30204e;box-shadow:inset 0 0 0 1px var(--accent)}
+.total{display:flex;justify-content:space-between;align-items:center;margin:18px 0 12px;color:var(--muted)}.total strong{font-size:22px;color:var(--text)}
+.cta{width:100%;border:0;border-radius:14px;padding:16px;background:linear-gradient(100deg,#8d55ef,#b276ff);color:white;font-size:15px;font-weight:850;box-shadow:0 8px 24px #8d55ef44}.foot{text-align:center;color:#77738b;font-size:11px;line-height:1.5;margin:18px 12px}
+</style>
+</head>
+<body><main class="wrap">
+<div class="top"><div class="brand">✦ DIGITAL AI</div><div class="pill">OFFICIAL STORE</div></div>
+<h1>Магазин нового<br>поколения</h1><p class="sub">Выбирай продукт, указывай количество и переходи к оформлению прямо в Telegram.</p>
+<section class="card">
+<div class="product-art"><div class="logo">CODEX</div></div>
+<div class="eyebrow">API ACCESS</div><div class="name">Codex GPT-6.2</div>
+<div class="desc">Доступ к Codex через API. Выбери нужное количество. Минимальный заказ — 5 единиц.</div>
+<div class="price-row"><div><div class="muted">Стоимость за 1 шт.</div><div class="price">150 ₽</div></div><div class="pill">от 5 штук</div></div>
+<div class="section">Выбери количество</div>
+<div class="qty" id="qty">
+<button data-q="5" class="active">5 шт. · 750 ₽</button><button data-q="10">10 шт. · 1 500 ₽</button>
+<button data-q="15">15 шт. · 2 250 ₽</button><button data-q="20">20 шт. · 3 000 ₽</button>
+</div>
+<div class="total"><span>Итого к оплате</span><strong id="total">750 ₽</strong></div>
+<button class="cta" id="buy">Перейти к оформлению</button>
+</section>
+<div class="foot">Безопасное оформление через официального Telegram-бота.<br>Оплата по реквизитам или с внутреннего баланса.</div>
+</main>
+<script>
+const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
+let quantity=5;
+document.querySelectorAll('#qty button').forEach(b=>b.addEventListener('click',()=>{quantity=Number(b.dataset.q);document.querySelectorAll('#qty button').forEach(x=>x.classList.toggle('active',x===b));document.querySelector('#total').textContent=(quantity*150).toLocaleString('ru-RU')+' ₽';tg?.HapticFeedback?.selectionChanged()}));
+document.querySelector('#buy').addEventListener('click',()=>{if(!tg?.initData){alert('Открой приложение через Telegram-бота.');return}tg.sendData(JSON.stringify({action:'buy',key:'codex',quantity}));tg.HapticFeedback?.notificationOccurred('success')});
+</script></body></html>
