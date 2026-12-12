@@ -2757,23 +2757,12 @@ async def admin_tokens_import(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
         await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
-    await set_user_state(callback.from_user.id, "admin_token_import")
     await safe_callback_answer(callback)
     await callback.message.answer(
-        "🔐 Отправь токены одним сообщением: один токен на строку.\n"
-        "Максимум 100 токенов за раз. Текст будет зашифрован при сохранении и не будет показан в ответе.\n"
-        "Для отмены напиши /cancel_tokens."
+        "🔐 Безопасная загрузка склада доступна в Mini App. "
+        "Открой «DIGITAL AI» через главное меню бота — раздел импорта появится только у администратора. "
+        "Не отправляй токены текстом или файлами в Telegram-чат."
     )
-
-
-@dp.message(Command("cancel_tokens"))
-async def cancel_tokens_import(message: Message):
-    if message.from_user.id not in ADMIN_IDS:
-        return
-    state = await get_user_state(message.from_user.id)
-    if state and state["state_key"] == "admin_token_import":
-        await clear_user_state(message.from_user.id)
-    await message.answer("Загрузка токенов отменена.")
 
 
 @dp.callback_query(F.data == "inventory_set")
@@ -3263,43 +3252,6 @@ async def handle_text(message: Message):
     
     user_state = await get_user_state(user_id)
 
-    if user_id in ADMIN_IDS and user_state and user_state["state_key"] == "admin_token_import":
-        raw_lines = [line.strip() for line in text_value.splitlines() if line.strip()]
-        if not raw_lines or len(raw_lines) > 100 or any(len(token) > 4096 for token in raw_lines):
-            await message.answer("Отправь от 1 до 100 токенов, каждый на отдельной строке. Для отмены /cancel_tokens.")
-            return
-        try:
-            cipher = token_cipher()
-        except Exception:
-            logging.exception("Token encryption is not configured")
-            await message.answer("Шифрование не настроено. Проверь TOKEN_ENCRYPTION_KEY в Render.")
-            return
-        inserted = 0
-        async with pool.acquire() as conn:
-            async with conn.transaction():
-                for token in raw_lines:
-                    fingerprint = hashlib.sha256(token.encode("utf-8")).hexdigest()
-                    result = await conn.fetchval(
-                        "INSERT INTO codex_tokens (token_ciphertext, token_fingerprint) "
-                        "VALUES ($1, $2) ON CONFLICT (token_fingerprint) DO NOTHING RETURNING id",
-                        cipher.encrypt(token.encode("utf-8")).decode("ascii"), fingerprint
-                    )
-                    if result:
-                        inserted += 1
-                if inserted:
-                    await conn.execute(
-                        "UPDATE product_inventory SET stock=stock+$1, updated_at=NOW() WHERE product_key='codex'",
-                        inserted
-                    )
-        await clear_user_state(user_id)
-        await audit_admin_action(user_id, "codex_tokens_import", f"added={inserted}; duplicates={len(raw_lines)-inserted}")
-        await message.answer(f"✅ Добавлено токенов: {inserted}. Дубликатов пропущено: {len(raw_lines)-inserted}. Значения токенов не сохранены в открытом виде.")
-        async with pool.acquire() as conn:
-            pending = await conn.fetch("SELECT id FROM store_orders WHERE paid_at IS NOT NULL AND product_key='codex' AND status IN ('paid','processing','new') AND id NOT IN (SELECT order_id FROM order_deliveries) ORDER BY id LIMIT 20")
-        for order in pending:
-            await fulfill_paid_order(int(order["id"]))
-        return
-
     if user_id in ADMIN_IDS and user_state and user_state["state_key"] == "admin_inventory_set":
         raw = text_value.strip()
         if not raw.isdigit() or not 0 <= int(raw) <= 1000000:
@@ -3643,6 +3595,7 @@ async def miniapp_data_api(request):
 
     return web.json_response({
         "ok": True,
+        "is_admin": user_id in ADMIN_IDS,
         "balance": int(balance or 0),
         "orders": orders,
         "product": {
@@ -3927,6 +3880,82 @@ async def miniapp_order_api(request):
     })
 
 
+async def miniapp_tokens_import_api(request):
+    reader = await request.multipart()
+    fields = {}
+    uploaded = None
+    while True:
+        part = await reader.next()
+        if part is None:
+            break
+        if part.name == "initData":
+            fields["initData"] = (await part.text())[:8192]
+        elif part.name == "file":
+            uploaded = part
+            break
+    user_id = validate_telegram_init_data(fields.get("initData", ""))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if user_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    if uploaded is None or not (uploaded.filename or "").lower().endswith(".txt"):
+        return web.json_response({"ok": False, "error": "upload_txt_file"}, status=400)
+    raw = await uploaded.read(decode=False)
+    if len(raw) > 256 * 1024:
+        return web.json_response({"ok": False, "error": "file_too_large"}, status=413)
+    try:
+        content = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return web.json_response({"ok": False, "error": "file_must_be_utf8"}, status=400)
+    raw_lines = [line.strip() for line in content.splitlines() if line.strip()]
+    if not raw_lines or len(raw_lines) > 100 or any(len(token) > 4096 for token in raw_lines):
+        return web.json_response({"ok": False, "error": "invalid_token_file"}, status=400)
+    try:
+        cipher = token_cipher()
+    except Exception:
+        logging.exception("Token encryption is not configured")
+        return web.json_response({"ok": False, "error": "encryption_not_configured"}, status=503)
+    inserted = 0
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                for token in raw_lines:
+                    fingerprint = hashlib.sha256(token.encode("utf-8")).hexdigest()
+                    result = await conn.fetchval(
+                        "INSERT INTO codex_tokens (token_ciphertext, token_fingerprint) "
+                        "VALUES ($1, $2) ON CONFLICT (token_fingerprint) DO NOTHING RETURNING id",
+                        cipher.encrypt(token.encode("utf-8")).decode("ascii"), fingerprint
+                    )
+                    if result:
+                        inserted += 1
+                if inserted:
+                    await conn.execute(
+                        "UPDATE product_inventory SET stock=stock+$1, updated_at=NOW() WHERE product_key='codex'",
+                        inserted
+                    )
+        await audit_admin_action(user_id, "codex_tokens_import", f"added={inserted}; duplicates={len(raw_lines)-inserted}")
+    except Exception:
+        logging.exception("Codex token file import failed")
+        return web.json_response({"ok": False, "error": "import_failed"}, status=500)
+    pending = []
+    async with pool.acquire() as conn:
+        pending = await conn.fetch(
+            "SELECT id FROM store_orders WHERE paid_at IS NOT NULL AND product_key='codex' "
+            "AND status IN ('paid','processing','new') "
+            "AND id NOT IN (SELECT order_id FROM order_deliveries) ORDER BY id LIMIT 50"
+        )
+    retried = 0
+    for order in pending:
+        if await fulfill_paid_order(int(order["id"])):
+            retried += 1
+    async with pool.acquire() as conn:
+        available = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
+    return web.json_response({
+        "ok": True, "added": inserted, "duplicates": len(raw_lines)-inserted,
+        "available": int(available or 0), "retried_orders": retried
+    })
+
+
 async def miniapp_support_api(request):
     try:
         data = await request.json()
@@ -4121,6 +4150,7 @@ app.router.add_post("/miniapp/promo", miniapp_promo_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
 app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
 app.router.add_post("/miniapp/support", miniapp_support_api)
+app.router.add_post("/miniapp/tokens/import", miniapp_tokens_import_api)
 app.router.add_get(
     "/app",
     lambda request: web.FileResponse(os.path.join(os.path.dirname(__file__), "miniapp", "index.html"))
