@@ -213,6 +213,15 @@ async function loadData(){
     const supportList=$("#supportList");supportList.textContent=data.support_tickets?.length?data.support_tickets.map(t=>"№"+t.id+" · "+(t.status==="open"?"Открыто":"Закрыто")+" · "+t.message).join("\n"):"Обращений пока нет.";
     if(data.product){document.querySelector(".price").textContent=money(data.product.price);const stockText="Доступно: "+data.product.stock+" шт.";const note=document.querySelector("#shop .note");if(note)note.textContent=data.product.sales_enabled?stockText+" · Оплата с баланса или банковским переводом.":"Продажи временно приостановлены.";}
 
+    if(data.cases){
+      $("#openDailyCase").disabled=!data.cases.daily_available;
+      $("#openDailyCase").textContent=data.cases.daily_available?"Открыть бесплатно":"Уже открыто сегодня";
+      $("#openPaidCase").disabled=!data.cases.paid_available;
+      $("#openPaidCase").textContent=data.cases.paid_available?"Получить 1 Codex за 150 ₽":"Временно нет товара";
+      const history=$("#caseHistory");history.replaceChildren();
+      if(!data.cases.history?.length){history.textContent="Открытий пока нет.";}
+      else data.cases.history.forEach(item=>{const line=document.createElement("div");line.className="order";line.textContent=(item.type==="daily"?"Бесплатный кейс":"Платный кейс")+" · "+item.reward+(item.order_id?" · заказ №"+item.order_id:"");history.append(line);});
+    }
     $("#availableBalance").textContent=money(balance);
     const list=$("#ordersList");list.replaceChildren();
     if(!data.orders.length){list.innerHTML='<div class="empty">Заказов пока нет</div>';return}
