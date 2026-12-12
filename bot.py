@@ -1686,204 +1686,149 @@ async def help_menu(callback: CallbackQuery):
 
 
 
+async def render_admin_orders(message, rows, title, back_data="admin_orders"):
+    keyboard = []
+    for row in rows:
+        keyboard.append([InlineKeyboardButton(
+            text=(f"№{row['id']} — {row['quantity'] or 1} шт. — "
+                  f"{row['total_amount'] or 0} ₽ — {STATUSES.get(row['status'], row['status'])}"),
+            callback_data=f"admin_order:{row['id']}"
+        )])
+    keyboard.append([
+        InlineKeyboardButton(text="🔎 Найти по номеру", callback_data="admin_search"),
+        InlineKeyboardButton(text="🧭 Фильтр статуса", callback_data="admin_filter")
+    ])
+    keyboard.append([InlineKeyboardButton(text="⬅️ Назад", callback_data=back_data)])
+    await message.edit_text(title, reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard))
+
+
 @dp.callback_query(F.data == "admin_orders")
 async def admin_orders(callback: CallbackQuery):
-    await callback.answer()
-
     if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
         return
-
+    await callback.answer()
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
-            SELECT
-                id,
-                user_id,
-                product_name,
-                status,
-                quantity,
-                total_amount
+            SELECT id, user_id, product_name, status, quantity, total_amount
             FROM store_orders
-            ORDER BY
-                CASE WHEN status = 'new' THEN 0 ELSE 1 END,
-                id DESC
+            ORDER BY CASE WHEN status = 'new' THEN 0 ELSE 1 END, id DESC
             LIMIT 15
         """)
+    if not rows:
+        await callback.message.edit_text("Заказов пока нет.", reply_markup=admin_keyboard())
+        return
+    await render_admin_orders(callback.message, rows, "📦 Последние 15 заказов:")
 
+
+@dp.callback_query(F.data == "admin_search")
+async def admin_search_start(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+    await callback.answer()
+    await set_user_state(callback.from_user.id, "admin_order_search")
+    await callback.message.answer(
+        "🔎 Отправь номер заказа (только цифры).\n"
+        "Например: 125\n\nДля отмены используй /cancel_search."
+    )
+
+
+@dp.message(Command("cancel_search"))
+async def admin_search_cancel(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        await message.answer("Нет доступа.")
+        return
+    state = await get_user_state(message.from_user.id)
+    if not state or state["state_key"] != "admin_order_search":
+        await message.answer("Поиск сейчас не активен.")
+        return
+    await clear_user_state(message.from_user.id)
+    await message.answer("Поиск отменён.")
+
+
+@dp.callback_query(F.data == "admin_filter")
+async def admin_filter_menu(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+    await callback.answer()
+    keyboard = [
+        [InlineKeyboardButton(text=label, callback_data=f"admin_filter:{key}")]
+        for key, label in STATUSES.items()
+    ]
+    keyboard.append([InlineKeyboardButton(text="⬅️ Все заказы", callback_data="admin_orders")])
+    await callback.message.edit_text(
+        "🧭 Выбери статус заказов:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard)
+    )
+
+
+@dp.callback_query(F.data.startswith("admin_filter:"))
+async def admin_filter_status(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+    status = callback.data.split(":", 1)[1]
+    if status not in STATUSES:
+        await callback.answer("Неизвестный статус.", show_alert=True)
+        return
+    await callback.answer()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, user_id, product_name, status, quantity, total_amount
+            FROM store_orders WHERE status = $1
+            ORDER BY id DESC LIMIT 15
+        """, status)
     if not rows:
         await callback.message.edit_text(
-            "Заказов пока нет.",
-            reply_markup=admin_keyboard()
+            f"Заказов со статусом «{STATUSES[status]}» пока нет.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🧭 Другой статус", callback_data="admin_filter")],
+                [InlineKeyboardButton(text="⬅️ Все заказы", callback_data="admin_orders")]
+            ])
         )
         return
-
-    keyboard = []
-
-    for r in rows:
-        try:
-            buyer = await callback.bot.get_chat(r["user_id"])
-
-            if buyer.username:
-                buyer_name = f"@{buyer.username}"
-            else:
-                buyer_name = buyer.first_name or str(r["user_id"])
-
-        except Exception as error:
-            logging.warning(
-                "Не удалось получить покупателя %s: %s",
-                r["user_id"], error
-            )
-            buyer_name = str(r["user_id"])
-
-        keyboard.append([
-            InlineKeyboardButton(
-                text=(
-                    f"№{r['id']} -- {buyer_name} -- "
-                    f"{r['quantity']} шт. -- "
-                    f"{r['total_amount']} ₽ -- "
-                    f"{STATUSES.get(r['status'], r['status'])}"
-                ),
-                callback_data=f"admin_order:{r['id']}"
-            )
-        ])
-
-    keyboard.append([
-        InlineKeyboardButton(
-            text="⬅️ Назад",
-            callback_data="admin_home"
-        )
-    ])
-
-    await callback.message.edit_text(
-        "📦 Последние заказы:",
-        reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=keyboard
-        )
+    await render_admin_orders(
+        callback.message, rows, f"🧭 Заказы со статусом: {STATUSES[status]}", "admin_filter"
     )
 
 
 @dp.callback_query(F.data == "admin_new_orders")
 async def admin_new_orders(callback: CallbackQuery):
-    await callback.answer()
-
     if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
         return
-
+    await callback.answer()
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
-            SELECT id, user_id, product_name, status
-            FROM store_orders
-            WHERE status = 'new'
-            ORDER BY id DESC
-            LIMIT 15
+            SELECT id, user_id, product_name, status, quantity, total_amount
+            FROM store_orders WHERE status = 'new'
+            ORDER BY id DESC LIMIT 15
         """)
-
     if not rows:
-        await callback.message.edit_text(
-            "🆕 Новых заказов пока нет.",
-            reply_markup=admin_keyboard()
-        )
+        await callback.message.edit_text("🆕 Новых заказов пока нет.", reply_markup=admin_keyboard())
         return
+    await render_admin_orders(callback.message, rows, "🆕 Новые заказы:")
 
-    keyboard = []
-
-    for r in rows:
-        try:
-            buyer = await callback.bot.get_chat(r["user_id"])
-
-            if buyer.username:
-                buyer_name = f"@{buyer.username}"
-            else:
-                buyer_name = buyer.first_name or str(r["user_id"])
-
-        except Exception as error:
-            logging.warning(
-                "Не удалось получить покупателя %s: %s",
-                r["user_id"], error
-            )
-            buyer_name = str(r["user_id"])
-
-        keyboard.append([
-            InlineKeyboardButton(
-                text=f"№{r['id']} — {buyer_name} — {STATUSES.get(r['status'], r['status'])}",
-                callback_data=f"admin_order:{r['id']}"
-            )
-        ])
-
-    keyboard.append([
-        InlineKeyboardButton(
-            text="⬅️ Назад",
-            callback_data="admin_home"
-        )
-    ])
-
-    await callback.message.edit_text(
-        "🆕 Новые заказы:",
-        reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=keyboard
-        )
-    )
 
 @dp.callback_query(F.data == "admin_other_orders")
 async def admin_other_orders(callback: CallbackQuery):
-    await callback.answer()
-
     if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
         return
-
+    await callback.answer()
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
-            SELECT id, user_id, product_name, status
+            SELECT id, user_id, product_name, status, quantity, total_amount
             FROM store_orders
-            WHERE status IN ('ready', 'done', 'cancelled')
-            ORDER BY id DESC
-            LIMIT 15
+            WHERE status IN ('paid', 'processing', 'ready', 'done', 'cancelled')
+            ORDER BY id DESC LIMIT 15
         """)
-
     if not rows:
-        await callback.message.edit_text(
-            "📋 Других заказов пока нет.",
-            reply_markup=admin_keyboard()
-        )
+        await callback.message.edit_text("📋 Других заказов пока нет.", reply_markup=admin_keyboard())
         return
-
-    keyboard = []
-
-    for r in rows:
-        try:
-            buyer = await callback.bot.get_chat(r["user_id"])
-
-            if buyer.username:
-                buyer_name = f"@{buyer.username}"
-            else:
-                buyer_name = buyer.first_name or str(r["user_id"])
-
-        except Exception as error:
-            logging.warning(
-                "Не удалось получить покупателя %s: %s",
-                r["user_id"], error
-            )
-            buyer_name = str(r["user_id"])
-        keyboard.append([
-            InlineKeyboardButton(
-                text=f"№{r['id']} — {buyer_name} — {STATUSES.get(r['status'], r['status'])}",
-                callback_data=f"admin_order:{r['id']}"
-            )
-        ])
-
-    keyboard.append([
-        InlineKeyboardButton(
-            text="⬅️ Назад",
-            callback_data="admin_home"
-        )
-    ])
-
-    await callback.message.edit_text(
-        "📋 Остальные заказы:",
-        reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=keyboard
-        )
-    )
-
+    await render_admin_orders(callback.message, rows, "📋 Остальные заказы:")
 
 
 @dp.callback_query(F.data == "admin_home")
@@ -2427,6 +2372,42 @@ async def handle_text(message: Message):
 
     
     user_state = await get_user_state(user_id)
+
+    if (
+        user_id in ADMIN_IDS
+        and user_state
+        and user_state["state_key"] == "admin_order_search"
+    ):
+        search_value = text_value.strip()
+        if not search_value.isdigit():
+            await message.answer(
+                "❌ Номер заказа должен содержать только цифры. "
+                "Отправь номер ещё раз или используй /cancel_search."
+            )
+            return
+        order_id = int(search_value)
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow("""
+                SELECT id, user_id, product_name, status, quantity, total_amount
+                FROM store_orders WHERE id = $1
+            """, order_id)
+        await clear_user_state(user_id)
+        if not row:
+            await message.answer(f"Заказ №{order_id} не найден. Открой админ-панель и попробуй снова.")
+            return
+        await message.answer(
+            f"🔎 Найден заказ №{row['id']}\n"
+            f"Товар: {row['product_name']}\n"
+            f"Покупатель ID: {row['user_id']}\n"
+            f"Количество: {row['quantity']} шт.\n"
+            f"Сумма: {row['total_amount']} ₽\n"
+            f"Статус: {STATUSES.get(row['status'], row['status'])}",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="📦 Открыть заказ", callback_data=f"admin_order:{row['id']}")],
+                [InlineKeyboardButton(text="📋 К списку заказов", callback_data="admin_orders")]
+            ])
+        )
+        return
 
     if (
         user_id in ADMIN_IDS
