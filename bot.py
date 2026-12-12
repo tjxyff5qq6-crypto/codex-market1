@@ -621,6 +621,15 @@ async def init_db():
               AND NOT EXISTS (SELECT 1 FROM codex_tokens)
         """)
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS miniapp_idempotency_keys (
+                user_id BIGINT NOT NULL,
+                idempotency_key TEXT NOT NULL,
+                order_id BIGINT REFERENCES store_orders(id),
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                PRIMARY KEY (user_id, idempotency_key)
+            )
+        """)
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS admin_audit_log (
                 id BIGSERIAL PRIMARY KEY, admin_id BIGINT NOT NULL,
                 action TEXT NOT NULL, details TEXT,
@@ -2618,7 +2627,8 @@ async def admin_backup(callback: CallbackQuery):
         "codex_tokens",
         "order_deliveries",
         "admin_audit_log",
-        "system_health_events"
+        "system_health_events",
+        "miniapp_idempotency_keys"
     ]
 
     backup = {
@@ -3085,6 +3095,7 @@ async def change_status(callback: CallbackQuery):
                 await conn.execute("INSERT INTO user_notifications (user_id, title, body) VALUES ($1, $2, $3)", row["user_id"], "📦 Статус заказа обновлён", f"Заказ №{order_id}: {STATUSES[new_status]}")
 
     if row:
+        await audit_admin_action(callback.from_user.id, "order_status_changed", f"order_id={order_id}; status={new_status}")
         try:
             await bot.send_message(
                 row["user_id"],
@@ -3733,6 +3744,9 @@ async def miniapp_order_api(request):
     if not isinstance(promo_code, str) or len(promo_code.strip()) > 32:
         return web.json_response({"ok": False, "error": "invalid_promo_code"}, status=400)
     promo_code = promo_code.strip().upper() or None
+    idempotency_key = data.get("idempotency_key")
+    if not isinstance(idempotency_key, str) or not 16 <= len(idempotency_key) <= 80:
+        return web.json_response({"ok": False, "error": "invalid_idempotency_key"}, status=400)
     try:
         quantity = int(data.get("quantity", 0))
     except (ValueError, TypeError):
@@ -3760,6 +3774,18 @@ async def miniapp_order_api(request):
 
     async with pool.acquire() as conn:
         async with conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", str(user_id), idempotency_key)
+            existing_order = await conn.fetchrow(
+                "SELECT o.id, o.payment_method, o.total_amount, o.subtotal_amount, o.discount_amount "
+                "FROM miniapp_idempotency_keys k JOIN store_orders o ON o.id=k.order_id "
+                "WHERE k.user_id=$1 AND k.idempotency_key=$2",
+                user_id, idempotency_key
+            )
+            if existing_order:
+                if existing_order["payment_method"] == "balance":
+                    balance_now = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
+                    return web.json_response({"ok": True, "method": "balance", "order_id": int(existing_order["id"]), "balance": int(balance_now or 0), "subtotal": int(existing_order["subtotal_amount"] or 0), "discount": int(existing_order["discount_amount"] or 0), "total": int(existing_order["total_amount"] or 0), "idempotent_replay": True})
+                return web.json_response({"ok": True, "method": "bank", "order_id": int(existing_order["id"]), "subtotal": int(existing_order["subtotal_amount"] or 0), "discount": int(existing_order["discount_amount"] or 0), "total": int(existing_order["total_amount"] or 0), "bank": {"name": "АЛЬФА БАНК", "card": "XXXX XXXX XXXX XXXX", "recipient": "IVAN IVANOV"}, "idempotent_replay": True})
             stock = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key=$1 FOR UPDATE", key)
             if stock is None or int(stock) < quantity:
                 return web.json_response({"ok": False, "error": "out_of_stock", "stock": int(stock or 0)}, status=409)
@@ -3847,6 +3873,10 @@ async def miniapp_order_api(request):
                 """, user_id, key, item["name"], quantity, subtotal, discount, promo_code, total_amount)
 
             await conn.execute("UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1", key, quantity)
+            await conn.execute(
+                "INSERT INTO miniapp_idempotency_keys (user_id, idempotency_key, order_id) VALUES ($1, $2, $3)",
+                user_id, idempotency_key, order_id
+            )
             if promo_code:
                 await conn.execute("""
                     INSERT INTO promo_redemptions (promo_code, user_id, order_id)
@@ -3874,6 +3904,7 @@ async def miniapp_order_api(request):
             ])
         )
         await fulfill_paid_order(order_id)
+        await audit_admin_action(user_id, "miniapp_balance_purchase", f"order_id={order_id}; amount={total_amount}")
         return web.json_response({
             "ok": True, "method": method, "order_id": order_id,
             "balance": int(new_balance), "subtotal": subtotal,
