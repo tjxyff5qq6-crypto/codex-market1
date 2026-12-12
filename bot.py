@@ -563,9 +563,13 @@ async def init_db():
                 uses_count INTEGER NOT NULL DEFAULT 0,
                 expires_at TIMESTAMPTZ,
                 is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                owner_user_id BIGINT,
+                product_key TEXT,
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
+        await conn.execute("ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS owner_user_id BIGINT")
+        await conn.execute("ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS product_key TEXT")
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS promo_redemptions (
                 id BIGSERIAL PRIMARY KEY,
@@ -607,6 +611,16 @@ async def init_db():
             CREATE TABLE IF NOT EXISTS user_profiles (
                 user_id BIGINT PRIMARY KEY, referred_by BIGINT,
                 referral_rewarded BOOLEAN NOT NULL DEFAULT FALSE,
+                vip_until TIMESTAMPTZ,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS vip_until TIMESTAMPTZ")
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS premium_case_claims (
+                user_id BIGINT PRIMARY KEY,
+                order_id BIGINT UNIQUE REFERENCES store_orders(id),
+                promo_code TEXT UNIQUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
@@ -3740,7 +3754,7 @@ async def miniapp_cases_open_api(request):
                 new_balance = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
         return web.json_response({"ok": True, "case_type": "daily", "reward": f"{reward} ₽ на баланс", "balance": int(new_balance)})
 
-    # Paid case stays disabled until an administrator confirms real stock is loaded.
+    # DIGITAL AI PREMIUM is a fixed, fully disclosed bundle; one per account.
     async with pool.acquire() as conn:
         paid_enabled = await conn.fetchval(
             "SELECT setting_value FROM store_settings WHERE setting_key='paid_case_enabled'"
@@ -3748,8 +3762,9 @@ async def miniapp_cases_open_api(request):
     if str(paid_enabled or "false").lower() != "true":
         return web.json_response({"ok": False, "error": "paid_case_disabled"}, status=403)
 
-    # Paid case is a fixed, disclosed reward: one Codex unit for 150 ₽.
+    import secrets
     order_id = None
+    promo_code = None
     async with pool.acquire() as conn:
         async with conn.transaction():
             await conn.execute("""
@@ -3757,24 +3772,25 @@ async def miniapp_cases_open_api(request):
                 VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
             """, user_id)
             balance_row = await conn.fetchrow("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
-            if int(balance_row["balance"] or 0) < 150:
+            if int(balance_row["balance"] or 0) < 300:
                 return web.json_response({"ok": False, "error": "insufficient_balance"}, status=409)
+            claimed = await conn.fetchval("SELECT user_id FROM premium_case_claims WHERE user_id=$1 FOR UPDATE", user_id)
+            if claimed:
+                return web.json_response({"ok": False, "error": "premium_already_purchased"}, status=409)
             token_row = await conn.fetchrow("""
                 SELECT id FROM codex_tokens
                 WHERE status='available'
-                ORDER BY id
-                LIMIT 1
-                FOR UPDATE SKIP LOCKED
+                ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
             """)
             if not token_row:
                 return web.json_response({"ok": False, "error": "case_out_of_stock"}, status=409)
-            await conn.execute("UPDATE user_balances SET balance=balance-150, updated_at=NOW() WHERE user_id=$1", user_id)
+
             order_id = await conn.fetchval("""
                 INSERT INTO store_orders(
                     user_id, product_key, product_name, status, quantity,
                     total_amount, subtotal_amount, paid_at, payment_method
                 )
-                VALUES($1, 'codex', 'Codex Mini Case — 1 unit', 'paid', 1, 150, 150, NOW(), 'balance')
+                VALUES($1, 'codex', 'DIGITAL AI PREMIUM Bundle', 'paid', 1, 300, 300, NOW(), 'balance')
                 RETURNING id
             """, user_id)
             await conn.execute("""
@@ -3782,20 +3798,53 @@ async def miniapp_cases_open_api(request):
                 SET status='delivered', reserved_order_id=$1, delivered_at=NOW()
                 WHERE id=$2 AND status='available'
             """, order_id, token_row["id"])
+            await conn.execute("UPDATE user_balances SET balance=balance-300+150, updated_at=NOW() WHERE user_id=$1", user_id)
             await conn.execute("""
                 INSERT INTO balance_transactions(user_id, amount, transaction_type, status, description, completed_at)
-                VALUES($1, -150, 'purchase', 'completed', 'Платный кейс: гарантированно 1 единица Codex', NOW())
+                VALUES($1, -300, 'purchase', 'completed', 'Покупка DIGITAL AI PREMIUM', NOW()),
+                      ($1, 150, 'deposit', 'completed', 'Бонус PREMIUM на баланс', NOW())
             """, user_id)
             await conn.execute("""
+                INSERT INTO user_profiles(user_id) VALUES($1)
+                ON CONFLICT(user_id) DO NOTHING
+            """, user_id)
+            vip_until = await conn.fetchval("""
+                UPDATE user_profiles
+                SET vip_until = GREATEST(COALESCE(vip_until, NOW()), NOW()) + INTERVAL '7 days'
+                WHERE user_id=$1 RETURNING vip_until
+            """, user_id)
+            for _ in range(5):
+                candidate = "DAI" + secrets.token_hex(4).upper()
+                inserted = await conn.fetchval("""
+                    INSERT INTO promo_codes(code, discount_percent, max_uses, expires_at, owner_user_id, product_key)
+                    VALUES($1, 25, 1, NOW() + INTERVAL '30 days', $2, 'codex')
+                    ON CONFLICT(code) DO NOTHING RETURNING code
+                """, candidate, user_id)
+                if inserted:
+                    promo_code = inserted
+                    break
+            if not promo_code:
+                raise RuntimeError("Could not create unique PREMIUM promo code")
+            await conn.execute("""
+                INSERT INTO premium_case_claims(user_id, order_id, promo_code)
+                VALUES($1, $2, $3)
+            """, user_id, order_id, promo_code)
+            await conn.execute("""
                 INSERT INTO case_openings(user_id, case_type, reward_label, reward_amount, order_id)
-                VALUES($1, 'paid', '1 единица Codex (гарантировано)', 0, $2)
+                VALUES($1, 'paid', 'PREMIUM: 150 ₽ на баланс + 1 Codex + VIP 7 дней + промокод 25%', 150, $2)
             """, user_id, order_id)
+            await conn.execute("""
+                INSERT INTO user_notifications(user_id, title, body)
+                VALUES($1, '✨ DIGITAL AI PREMIUM активирован',
+                       $2)
+            """, user_id, f"Начислено 150 ₽. VIP действует до {vip_until:%d.%m.%Y %H:%M UTC}. Персональный промокод {promo_code} даёт скидку 25% на один заказ Codex в течение 30 дней. Приоритетная поддержка включена в VIP.")
             new_balance = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
 
     delivered = await fulfill_paid_order(int(order_id))
     return web.json_response({
         "ok": True, "case_type": "paid",
-        "reward": "1 единица Codex (гарантировано)",
+        "reward": "150 ₽ на баланс + 1 Codex + VIP на 7 дней + персональный промокод 25% (один заказ Codex, 30 дней) + приоритетная поддержка",
+        "promo_code": promo_code, "vip_until": vip_until.isoformat(),
         "order_id": int(order_id), "balance": int(new_balance),
         "delivery_status": "sent" if delivered else "processing"
     })
@@ -3818,6 +3867,7 @@ async def miniapp_data_api(request):
         sales_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled'")
         stock_value = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key='codex'")
         await conn.execute("INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", user_id)
+        vip_until = await conn.fetchval("SELECT vip_until FROM user_profiles WHERE user_id=$1", user_id)
         paid_total = await conn.fetchval("SELECT COALESCE(SUM(total_amount), 0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL", user_id)
         referral_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1", user_id)
         referral_rewarded_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1 AND referral_rewarded=TRUE", user_id)
@@ -3875,6 +3925,7 @@ async def miniapp_data_api(request):
         "ok": True,
         "is_admin": user_id in ADMIN_IDS,
         "balance": int(balance or 0),
+        "vip_until": vip_until.isoformat() if vip_until else None,
         "orders": orders,
         "product": {
             "name": PRODUCTS["codex"]["name"],
@@ -3895,10 +3946,11 @@ async def miniapp_data_api(request):
         "notifications": [{"title": row["title"], "body": row["body"], "is_read": row["is_read"]} for row in notification_rows],
         "cases": {
             "daily_available": not bool(daily_case_used),
-            "paid_price": 150,
-            "paid_reward": "1 единица Codex (гарантировано)",
+            "paid_price": 300,
+            "paid_reward": "150 ₽ на баланс + 1 Codex + VIP 7 дней + промокод 25%",
             "paid_available": str(paid_case_enabled or "false").lower() == "true" and int(case_stock or 0) > 0,
             "paid_case_enabled": str(paid_case_enabled or "false").lower() == "true",
+            "premium_claimed": bool(await conn.fetchval("SELECT EXISTS(SELECT 1 FROM premium_case_claims WHERE user_id=$1)", user_id)),
             "history": [{
                 "type": row["case_type"],
                 "reward": row["reward_label"],
@@ -3946,7 +3998,9 @@ async def miniapp_promo_api(request):
             WHERE code = $1 AND is_active = TRUE
               AND (expires_at IS NULL OR expires_at > NOW())
               AND uses_count < max_uses
-        """, code)
+              AND (owner_user_id IS NULL OR owner_user_id = $2)
+              AND (product_key IS NULL OR product_key = $3)
+        """, code, user_id, key)
         if not promo:
             return web.json_response({"ok": False, "error": "promo_invalid"}, status=404)
         used = await conn.fetchval("""
@@ -4040,12 +4094,14 @@ async def miniapp_order_api(request):
                     WHERE code = $1 AND is_active = TRUE
                       AND (expires_at IS NULL OR expires_at > NOW())
                       AND uses_count < max_uses
+                      AND (owner_user_id IS NULL OR owner_user_id = $2)
+                      AND (product_key IS NULL OR product_key = $3)
                       AND NOT EXISTS (
                           SELECT 1 FROM promo_redemptions
                           WHERE promo_code = $1 AND user_id = $2
                       )
                     RETURNING discount_percent
-                """, promo_code, user_id)
+                """, promo_code, user_id, key)
                 if not promo:
                     already_used = await conn.fetchval("""
                         SELECT EXISTS(
