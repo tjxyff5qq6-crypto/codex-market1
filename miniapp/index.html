@@ -128,7 +128,7 @@ input[type=file]{display:none}.bank-value{font-size:16px;font-weight:850;letter-
 const tg=window.Telegram?.WebApp;
 tg?.ready();tg?.expand();
 const $=s=>document.querySelector(s);
-let quantity=5,method="balance",balance=0,currentOrder=null,promoCode="",promoDiscount=0,promoValidated=false;
+let quantity=5,method="balance",balance=0,currentOrder=null,promoCode="",promoDiscount=0,promoValidated=false,unitPrice=150,storeOpen=true,availableStock=10000;
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
   ["shop","checkout","payment","orders","profile","perks","support"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
@@ -146,6 +146,15 @@ async function loadData(){
   try{
     const data=await api("/miniapp/data");
     balance=data.balance;
+    if(data.product){
+      unitPrice=Number(data.product.price||150);
+      availableStock=Number(data.product.stock||0);
+      storeOpen=Boolean(data.product.sales_enabled);
+      $("#shop .price").textContent=money(unitPrice);
+      document.querySelectorAll("#qty button").forEach(b=>{const q=Number(b.dataset.q);b.textContent=q+" шт. · "+money(q*unitPrice);});
+      $("#continue").disabled=!storeOpen||availableStock<quantity;
+      $("#shop .note").textContent=storeOpen?"Доступно: "+availableStock+" шт.":"Продажи временно приостановлены.";
+    }
     $("#profileBalance").textContent=money(balance);
     if(data.loyalty){$("#vipTier").textContent=data.loyalty.tier;$("#vipSpend").textContent="Оплачено: "+money(data.loyalty.paid_total);}
     if(data.referral){$("#refLink").textContent=data.referral.link;$("#refStats").textContent="Приглашено: "+data.referral.count+" · Бонусов начислено: "+data.referral.rewarded+" · Бонус за первую завершённую покупку: "+money(data.referral.reward);}
@@ -185,7 +194,7 @@ async function loadData(){
 document.querySelectorAll("#qty button").forEach(b=>b.addEventListener("click",()=>{
   quantity=Number(b.dataset.q);
   document.querySelectorAll("#qty button").forEach(x=>x.classList.toggle("active",x===b));
-  $("#total").textContent=money(quantity*150);tg?.HapticFeedback?.selectionChanged();
+  $("#total").textContent=money(quantity*unitPrice);$("#continue").disabled=!storeOpen||availableStock<quantity;tg?.HapticFeedback?.selectionChanged();
 }));
 document.querySelectorAll(".method").forEach(b=>b.addEventListener("click",()=>{
   method=b.dataset.method;document.querySelectorAll(".method").forEach(x=>x.classList.toggle("active",x===b));
@@ -196,7 +205,7 @@ $("#continue").addEventListener("click",async()=>{
   promoCode="";promoDiscount=0;promoValidated=false;
   $("#promoInput").value="";$("#promoMessage").textContent="";$("#promoMessage").className="promo-message";
   $("#discountLine").classList.add("hidden");
-  $("#checkoutQty").textContent=quantity+" шт.";$("#checkoutTotal").textContent=money(quantity*150);
+  $("#checkoutQty").textContent=quantity+" шт.";$("#checkoutTotal").textContent=money(quantity*unitPrice);
   $("#balanceInfo").classList.remove("hidden");$("#confirm").textContent="Подтвердить и оплатить";
   show("checkout");await loadData();
 });
@@ -217,7 +226,7 @@ $("#applyPromo").addEventListener("click",async()=>{
     tg?.HapticFeedback?.notificationOccurred("success");
   }catch(e){
     promoCode="";promoDiscount=0;promoValidated=false;
-    $("#checkoutTotal").textContent=money(quantity*150);
+    $("#checkoutTotal").textContent=money(quantity*unitPrice);
     $("#discountLine").classList.add("hidden");
     msg.textContent=e.message==="promo_already_used"?"Ты уже использовал этот промокод.":"Промокод недействителен, истёк или закончился лимит.";
     msg.className="promo-message error";
@@ -238,7 +247,7 @@ $("#confirm").addEventListener("click",async()=>{
       $("#receiptMessage").textContent="";show("payment");
     }
   }catch(e){
-    if(e.message==="insufficient_balance")alert("Недостаточно средств на балансе. Доступно: "+money(balance)+". Стоимость: "+money(quantity*150-promoDiscount)+".");
+    if(e.message==="insufficient_balance")alert("Недостаточно средств на балансе. Доступно: "+money(balance)+". Стоимость: "+money(quantity*unitPrice-promoDiscount)+".");
     else if(e.message==="promo_invalid"||e.message==="promo_already_used")alert("Промокод больше нельзя применить. Проверь его и попробуй ещё раз.");
     else alert("Не удалось оформить заказ. Попробуй ещё раз.");
   }finally{btn.disabled=false;btn.textContent=method==="balance"?"Подтвердить и оплатить":"Создать заказ"}
