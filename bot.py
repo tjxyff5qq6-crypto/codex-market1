@@ -1686,7 +1686,7 @@ async def help_menu(callback: CallbackQuery):
 
 
 
-async def render_admin_orders(message, rows, title, back_data="admin_orders"):
+async def render_admin_orders(message, rows, title, back_data="admin_home"):
     keyboard = []
     for row in rows:
         keyboard.append([InlineKeyboardButton(
@@ -1809,7 +1809,7 @@ async def admin_new_orders(callback: CallbackQuery):
     if not rows:
         await callback.message.edit_text("🆕 Новых заказов пока нет.", reply_markup=admin_keyboard())
         return
-    await render_admin_orders(callback.message, rows, "🆕 Новые заказы:")
+    await render_admin_orders(callback.message, rows, "🆕 Новые заказы:", "admin_home")
 
 
 @dp.callback_query(F.data == "admin_other_orders")
@@ -1828,7 +1828,7 @@ async def admin_other_orders(callback: CallbackQuery):
     if not rows:
         await callback.message.edit_text("📋 Других заказов пока нет.", reply_markup=admin_keyboard())
         return
-    await render_admin_orders(callback.message, rows, "📋 Остальные заказы:")
+    await render_admin_orders(callback.message, rows, "📋 Остальные заказы:", "admin_home")
 
 
 @dp.callback_query(F.data == "admin_home")
