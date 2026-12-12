@@ -2735,6 +2735,7 @@ async def receipt_reject(callback: CallbackQuery):
                     INSERT INTO store_order_status_history (order_id, status)
                     VALUES ($1, 'cancelled')
                 """, order_id)
+                await conn.execute("UPDATE product_inventory SET stock=stock+$1, updated_at=NOW() WHERE product_key='codex'", row["quantity"])
 
     if not row:
         await callback.message.answer("Чек уже обработан или заказ не найден.")
@@ -2861,6 +2862,7 @@ async def change_status(callback: CallbackQuery):
 
     async with pool.acquire() as conn:
         async with conn.transaction():
+            old_order = await conn.fetchrow("SELECT status, product_key, quantity FROM store_orders WHERE id=$1 FOR UPDATE", order_id)
             row = await conn.fetchrow("""
                 UPDATE store_orders
                 SET status = $1, updated_at = NOW()
@@ -2881,6 +2883,8 @@ async def change_status(callback: CallbackQuery):
                 """, order_id, new_status)
                 if new_status == "done":
                     await reward_referrer(conn, row["user_id"], order_id)
+                if new_status == "cancelled" and old_order and old_order["status"] != "cancelled":
+                    await conn.execute("UPDATE product_inventory SET stock=stock+$2, updated_at=NOW() WHERE product_key=$1", old_order["product_key"], old_order["quantity"])
                 await conn.execute("INSERT INTO user_notifications (user_id, title, body) VALUES ($1, $2, $3)", row["user_id"], "📦 Статус заказа обновлён", f"Заказ №{order_id}: {STATUSES[new_status]}")
 
     if row:
