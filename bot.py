@@ -1490,7 +1490,8 @@ async def review_start(callback: CallbackQuery):
         reply_markup=keyboard
     )
 
-@dp.callback_query(F.data.startswith("review_rate:"))async def review_rate(callback: CallbackQuery):
+@dp.callback_query(F.data.startswith("review_rate:"))
+async def review_rate(callback: CallbackQuery):
     await callback.answer()
 
     _, order_id, rating = callback.data.split(":")
