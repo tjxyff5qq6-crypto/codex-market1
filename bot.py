@@ -67,10 +67,6 @@ STATUSES = {
     "cancelled": "Отменён"
 }
 
-support_users = set()
-delivery_wait = set()
-review_wait = {}
-balance_receipt_wait = {}
 
 
 
@@ -296,7 +292,8 @@ async def init_db():
             CREATE TABLE IF NOT EXISTS balance_transactions (
                 id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT NOT NULL,
-                amount BIGINT NOT NULL,                transaction_type TEXT NOT NULL
+                amount BIGINT NOT NULL,
+                transaction_type TEXT NOT NULL
                     CHECK (transaction_type IN ('deposit', 'purchase', 'refund')),
                 status TEXT NOT NULL DEFAULT 'pending'
                     CHECK (status IN ('pending', 'completed', 'rejected')),
@@ -305,6 +302,45 @@ async def init_db():
                 completed_at TIMESTAMPTZ
             )
         """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_user_states (
+                user_id BIGINT PRIMARY KEY,
+                state_key TEXT NOT NULL,
+                state_value TEXT,
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
+
+async def set_user_state(user_id: int, state_key: str, state_value: str = None):
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO bot_user_states (user_id, state_key, state_value, updated_at)
+            VALUES ($1, $2, $3, NOW())
+            ON CONFLICT (user_id)
+            DO UPDATE SET
+                state_key = EXCLUDED.state_key,
+                state_value = EXCLUDED.state_value,
+                updated_at = NOW()
+        """, user_id, state_key, state_value)
+
+
+async def get_user_state(user_id: int):
+    async with pool.acquire() as conn:
+        return await conn.fetchrow("""
+            SELECT state_key, state_value
+            FROM bot_user_states
+            WHERE user_id = $1
+        """, user_id)
+
+
+async def clear_user_state(user_id: int):
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "DELETE FROM bot_user_states WHERE user_id = $1",
+            user_id
+        )
 
 
 async def get_user_balance(user_id: int) -> int:
@@ -340,7 +376,7 @@ async def notify_admins(text, reply_markup=None):
 
 @dp.message(CommandStart())
 async def start(message: Message):
-    support_users.discard(message.from_user.id)
+    await clear_user_state(message.from_user.id)
 
     await message.answer(
         "👋 Добро пожаловать в Digital Store AI!\n\n"
@@ -364,7 +400,7 @@ async def admin(message: Message):
 @dp.callback_query(F.data == "home")
 async def home(callback: CallbackQuery):
     await callback.answer()
-    support_users.discard(callback.from_user.id)
+    await clear_user_state(callback.from_user.id)
 
     await callback.message.edit_text(
         "🏠 Главное меню Digital Store AI",
@@ -1124,8 +1160,6 @@ async def process_topup_amount(callback: CallbackQuery):
             RETURNING id
         """, user_id, amount, "Пополнение баланса")
 
-    balance_receipt_wait[user_id] = transaction_id
-
     await callback.message.edit_text(
         f"🔴 ALFA BANK\n"
         f"━━━━━━━━━━━━━━━━━━\n"
@@ -1525,10 +1559,11 @@ async def review_rate(callback: CallbackQuery):
         )
         return
 
-    review_wait[callback.from_user.id] = {
-        "order_id": order_id,
-        "rating": rating
-    }
+    await set_user_state(
+        callback.from_user.id,
+        "review",
+        f"{order_id}:{rating}"
+    )
 
     await callback.message.answer(
         f"Ты поставил {'⭐' * rating}\n\n"
@@ -1568,7 +1603,7 @@ async def public_reviews(callback: CallbackQuery):
 @dp.callback_query(F.data == "support")
 async def support(callback: CallbackQuery):
     await callback.answer()
-    support_users.add(callback.from_user.id)
+    await set_user_state(callback.from_user.id, "support")
 
     await callback.message.edit_text(
         "💬 Поддержка Digital Store AI\n\n"
@@ -1591,7 +1626,7 @@ async def support(callback: CallbackQuery):
 @dp.callback_query(F.data == "support_end")
 async def support_end(callback: CallbackQuery):
     await callback.answer()
-    support_users.discard(callback.from_user.id)
+    await clear_user_state(callback.from_user.id)
 
     await callback.message.edit_text(
         "Чат с поддержкой завершён.",
@@ -2132,8 +2167,6 @@ async def change_status(callback: CallbackQuery):
 
 
 
-delivery_wait_order = {}
-
 @dp.callback_query(F.data.startswith("deliver:"))
 async def deliver_start(callback: CallbackQuery):
     await callback.answer()
@@ -2146,8 +2179,11 @@ async def deliver_start(callback: CallbackQuery):
     except (ValueError, IndexError):
         return
 
-    delivery_wait.add(callback.from_user.id)
-    delivery_wait_order[callback.from_user.id] = order_id
+    await set_user_state(
+        callback.from_user.id,
+        "delivery",
+        str(order_id)
+    )
 
     await callback.message.answer(
         f"Напиши сообщение для покупателя по заказу №{order_id}.\n"
@@ -2159,8 +2195,7 @@ async def deliver_start(callback: CallbackQuery):
 
 @dp.message(Command("cancel_delivery"))
 async def cancel_delivery(message: Message):
-    delivery_wait.discard(message.from_user.id)
-    delivery_wait_order.pop(message.from_user.id, None)
+    await clear_user_state(message.from_user.id)
     await message.answer("Выдача отменена.")
 
 
@@ -2267,7 +2302,13 @@ async def handle_text(message: Message):
     text_value = message.text or ""
 
     
-    if user_id in ADMIN_IDS and user_id in delivery_wait:
+    user_state = await get_user_state(user_id)
+
+    if (
+        user_id in ADMIN_IDS
+        and user_state
+        and user_state["state_key"] == "delivery"
+    ):
 
         if not text_value.strip():
             await message.answer(
@@ -2275,12 +2316,14 @@ async def handle_text(message: Message):
             )
             return
 
-        order_id = delivery_wait_order.pop(user_id, None)
-        delivery_wait.discard(user_id)
-
-        if order_id is None:
-            await message.answer("Заказ не найден.")
+        try:
+            order_id = int(user_state["state_value"])
+        except (TypeError, ValueError):
+            await clear_user_state(user_id)
+            await message.answer("Не удалось определить заказ. Начни выдачу заново.")
             return
+
+        await clear_user_state(user_id)
 
         async with pool.acquire() as conn:
             row = await conn.fetchrow("""
@@ -2325,7 +2368,7 @@ async def handle_text(message: Message):
             except Exception:
                 await message.answer("Не удалось отправить сообщение.")
             return
-    if user_id in review_wait:
+    if user_state and user_state["state_key"] == "review":
         comment = text_value.strip()
 
         if not comment:
@@ -2338,7 +2381,15 @@ async def handle_text(message: Message):
             )
             return
 
-        review_data = review_wait[user_id]
+        try:
+            review_order_id, review_rating = map(
+                int,
+                user_state["state_value"].split(":")
+            )
+        except (TypeError, ValueError):
+            await clear_user_state(user_id)
+            await message.answer("Сессия отзыва повреждена. Начни оформление отзыва заново.")
+            return
 
         async with pool.acquire() as conn:
             order = await conn.fetchrow("""
@@ -2346,10 +2397,10 @@ async def handle_text(message: Message):
                 FROM store_orders
                 WHERE id = $1 AND user_id = $2
                   AND status = 'done'
-            """, review_data["order_id"], user_id)
+            """, review_order_id, user_id)
 
             if not order:
-                review_wait.pop(user_id, None)
+                await clear_user_state(user_id)
                 await message.answer(
                     "Заказ не найден или ещё не выполнен."
                 )
@@ -2368,11 +2419,11 @@ async def handle_text(message: Message):
                 user_id,
                 order["product_key"],
                 order["product_name"],
-                review_data["rating"],
+                review_rating,
                 comment
             )
 
-        review_wait.pop(user_id, None)
+        await clear_user_state(user_id)
 
         if review_id:
             await message.answer("⭐ Спасибо! Твой отзыв сохранён.")
@@ -2381,7 +2432,7 @@ async def handle_text(message: Message):
 
         return
     # Сообщение покупателя в поддержку
-    if user_id in support_users:
+    if user_state and user_state["state_key"] == "support":
         if not text_value.strip():
             await message.answer("Пока поддерживаются только текстовые сообщения.")
             return
