@@ -2089,7 +2089,8 @@ async def change_status(callback: CallbackQuery):
     if new_status not in STATUSES:
         return
 
-    async with pool.acquire() as conn:        async with conn.transaction():
+    async with pool.acquire() as conn:
+        async with conn.transaction():
             row = await conn.fetchrow("""
                 UPDATE store_orders
                 SET status = $1, updated_at = NOW()
