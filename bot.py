@@ -3115,7 +3115,7 @@ async def miniapp_promo_api(request):
         quantity = 0
     if not isinstance(code, str) or not code.strip() or len(code.strip()) > 32:
         return web.json_response({"ok": False, "error": "invalid_promo_code"}, status=400)
-    if key not in PRODUCTS or quantity not in (5, 10, 15, 20):
+    if not isinstance(key, str) or key not in PRODUCTS or quantity not in (5, 10, 15, 20):
         return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
     code = code.strip().upper()
     subtotal = quantity * int(PRODUCTS[key]["rub_price"])
@@ -3230,6 +3230,12 @@ async def miniapp_order_api(request):
                     RETURNING balance
                 """, user_id, total_amount)
                 if new_balance is None:
+                    if promo_code:
+                        await conn.execute("""
+                            UPDATE promo_codes
+                            SET uses_count = GREATEST(uses_count - 1, 0)
+                            WHERE code = $1
+                        """, promo_code)
                     balance = await conn.fetchval(
                         "SELECT balance FROM user_balances WHERE user_id = $1",
                         user_id
