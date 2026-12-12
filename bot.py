@@ -134,6 +134,12 @@ def admin_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(
+                text="🔄 Обновить статистику",
+                callback_data="admin_refresh"
+            )
+        ],
+        [
+            InlineKeyboardButton(
                 text="📦 Заказы",
                 callback_data="admin_orders"
             ),
@@ -170,6 +176,42 @@ def admin_keyboard():
         ]
     ])
 
+
+
+async def admin_dashboard_text():
+    async with pool.acquire() as conn:
+        new_orders = await conn.fetchval(
+            "SELECT COUNT(*) FROM store_orders WHERE status='new'"
+        )
+        processing_orders = await conn.fetchval(
+            "SELECT COUNT(*) FROM store_orders WHERE status='processing'"
+        )
+        completed_orders = await conn.fetchval(
+            "SELECT COUNT(*) FROM store_orders WHERE status='done'"
+        )
+        total_orders = await conn.fetchval(
+            "SELECT COUNT(*) FROM store_orders"
+        )
+        revenue = await conn.fetchval("""
+            SELECT COALESCE(SUM(total_amount), 0)
+            FROM store_orders
+            WHERE paid_at IS NOT NULL
+        """)
+
+    revenue_text = f"{revenue:,.0f}".replace(",", " ")
+
+    return (
+        "🚀 DIGITAL AI | АДМИН-ПАНЕЛЬ\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "📊 ТЕКУЩАЯ СТАТИСТИКА\n\n"
+        f"🆕 Новые заказы: {new_orders}\n"
+        f"⏳ В обработке: {processing_orders}\n"
+        f"✅ Выполненные: {completed_orders}\n"
+        f"📦 Всего заказов: {total_orders}\n"
+        f"💰 Получено оплат: {revenue_text} ₽\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "Выберите нужный раздел:"
+    )
 
 
 async def init_db():
@@ -385,8 +427,9 @@ async def admin(message: Message):
         await message.answer("Нет доступа.")
         return
 
+    dashboard = await admin_dashboard_text()
     await message.answer(
-        "🚀 DIGITAL AI | Админ-панель\n\nВыберите нужный раздел:",
+        dashboard,
         reply_markup=admin_keyboard()
     )
 
@@ -1849,8 +1892,23 @@ async def admin_home(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
         return
 
+    dashboard = await admin_dashboard_text()
     await callback.message.edit_text(
-        "🚀 DIGITAL AI | Админ-панель\n\nВыберите нужный раздел:",
+        dashboard,
+        reply_markup=admin_keyboard()
+    )
+
+
+@dp.callback_query(F.data == "admin_refresh")
+async def admin_refresh(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+
+    await callback.answer("Статистика обновлена.")
+    dashboard = await admin_dashboard_text()
+    await callback.message.edit_text(
+        dashboard,
         reply_markup=admin_keyboard()
     )
 
