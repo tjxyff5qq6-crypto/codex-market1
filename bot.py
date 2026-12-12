@@ -660,6 +660,15 @@ async def init_db():
         """)
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_support_messages_ticket_id ON support_messages(ticket_id, id)")
         await conn.execute("""
+            INSERT INTO support_messages (ticket_id, sender_type, sender_id, message, created_at)
+            SELECT st.id, 'user', st.user_id, st.message, st.created_at
+            FROM support_tickets st
+            WHERE NOT EXISTS (
+                SELECT 1 FROM support_messages sm WHERE sm.ticket_id=st.id
+            )
+              AND st.message IS NOT NULL AND BTRIM(st.message) <> ''
+        """)
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS codex_tokens (
                 id BIGSERIAL PRIMARY KEY,
                 token_ciphertext TEXT NOT NULL,
@@ -4474,7 +4483,7 @@ async def miniapp_support_api(request):
     message_text = data.get("message")
     if user_id is None:
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
-    if not isinstance(message_text, str) or not message_text.strip() or len(message_text.strip()) > 1500:
+    if not isinstance(message_text, str) or not message_text.strip() or len(message_text.strip()) > 3000:
         return web.json_response({"ok": False, "error": "invalid_message"}, status=400)
     ticket_id = data.get("ticket_id")
     if ticket_id is not None:
