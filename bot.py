@@ -3674,6 +3674,11 @@ async def miniapp_cases_open_api(request):
         reward = secrets.choice((5, 10, 15, 20))
         async with pool.acquire() as conn:
             async with conn.transaction():
+                await conn.execute("""
+                    INSERT INTO user_balances(user_id, balance)
+                    VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
+                """, user_id)
+                await conn.fetchrow("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
                 already = await conn.fetchval("""
                     SELECT id FROM case_openings
                     WHERE user_id=$1 AND case_type='daily'
@@ -3682,11 +3687,6 @@ async def miniapp_cases_open_api(request):
                 """, user_id)
                 if already:
                     return web.json_response({"ok": False, "error": "daily_case_used"}, status=409)
-                await conn.execute("""
-                    INSERT INTO user_balances(user_id, balance)
-                    VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
-                """, user_id)
-                await conn.fetchrow("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
                 await conn.execute("""
                     UPDATE user_balances SET balance=balance+$2, updated_at=NOW()
                     WHERE user_id=$1
