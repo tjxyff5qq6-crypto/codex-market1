@@ -52,6 +52,17 @@ async def safe_callback_answer(callback: CallbackQuery, *args, **kwargs):
         raise
 
 
+async def safe_edit_text(message: Message, *args, **kwargs):
+    """Ignore Telegram's harmless error when the message already has this exact content."""
+    try:
+        return await message.edit_text(*args, **kwargs)
+    except TelegramBadRequest as exc:
+        if "message is not modified" in str(exc).lower():
+            logging.info("Message edit skipped: content and markup are unchanged")
+            return None
+        raise
+
+
 
 
 PRODUCTS = {
@@ -517,7 +528,7 @@ async def home(callback: CallbackQuery):
     await safe_callback_answer(callback, )
     await clear_user_state(callback.from_user.id)
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         "🏠 Главное меню Digital Store AI",
         reply_markup=main_keyboard()
     )
@@ -1141,7 +1152,7 @@ async def profile(callback: CallbackQuery):
         )]
     ]
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         result,
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=keyboard
@@ -1196,7 +1207,7 @@ async def balance_history(callback: CallbackQuery):
         )]
     ])
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         text,
         reply_markup=keyboard
     )
@@ -1242,7 +1253,7 @@ async def balance_topup(callback: CallbackQuery):
         ]
     ]
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         "💰 Пополнение баланса\n\n"
         "Выбери сумму пополнения:",
         reply_markup=InlineKeyboardMarkup(
@@ -1281,7 +1292,7 @@ async def process_topup_amount(callback: CallbackQuery):
             RETURNING id
         """, user_id, amount, "Пополнение баланса")
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         f"🔴 ALFA BANK\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"💳 ПОПОЛНЕНИЕ БАЛАНСА\n\n"
@@ -1358,7 +1369,7 @@ async def topup_approve(callback: CallbackQuery):
                 """, user_id, amount)
 
     if not transaction:
-        await callback.message.edit_text(
+        await safe_edit_text(callback.message, 
             "Заявка уже обработана или не найдена."
         )
         return
@@ -1372,7 +1383,7 @@ async def topup_approve(callback: CallbackQuery):
         f"💳 Новый баланс: {new_balance} ₽\n\n"
     )
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         f"✅ ЗАЯВКА №{transaction_id} ОДОБРЕНА\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"💰 Зачислено: {amount} ₽\n"
@@ -1403,7 +1414,7 @@ async def topup_reject(callback: CallbackQuery):
         """, transaction_id)
 
     if not transaction:
-        await callback.message.edit_text(
+        await safe_edit_text(callback.message, 
             "Заявка уже обработана или не найдена."
         )
         return
@@ -1414,7 +1425,7 @@ async def topup_reject(callback: CallbackQuery):
         f"💰 Сумма: {transaction['amount']} ₽\n"
     )
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         f"❌ ЗАЯВКА №{transaction_id} ОТКЛОНЕНА\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"💰 Сумма: {transaction['amount']} ₽"
@@ -1477,7 +1488,7 @@ async def orders(callback: CallbackQuery):
     ])
 
     try:
-        await callback.message.edit_text(
+        await safe_edit_text(callback.message, 
             result,
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=keyboard
@@ -1508,7 +1519,7 @@ async def admin_reviews(callback: CallbackQuery):
         """)
 
     if not rows:
-        await callback.message.edit_text(
+        await safe_edit_text(callback.message, 
             "⭐ Отзывов пока нет.",
             reply_markup=back_keyboard()
         )
@@ -1716,7 +1727,7 @@ async def public_reviews(callback: CallbackQuery):
                 f"Комментарий: {row['comment'] or 'Без комментария'}\n\n"
             )
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         result,
         reply_markup=back_keyboard()
     )
@@ -1726,7 +1737,7 @@ async def support(callback: CallbackQuery):
     await safe_callback_answer(callback, )
     await set_user_state(callback.from_user.id, "support")
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         "💬 Поддержка Digital Store AI\n\n"
         "Напиши сюда своё сообщение. "
         "Оно будет отправлено администраторам.\n\n"
@@ -1749,7 +1760,7 @@ async def support_end(callback: CallbackQuery):
     await safe_callback_answer(callback, )
     await clear_user_state(callback.from_user.id)
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         "Чат с поддержкой завершён.",
         reply_markup=back_keyboard()
     )
@@ -1759,7 +1770,7 @@ async def support_end(callback: CallbackQuery):
 async def help_menu(callback: CallbackQuery):
     await safe_callback_answer(callback, )
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         "ℹ️ Помощь\n\n"
         "Выбери товар в каталоге или напиши "
         "в поддержку, если возник вопрос.",
@@ -1799,7 +1810,7 @@ async def admin_orders(callback: CallbackQuery):
             LIMIT 15
         """)
     if not rows:
-        await callback.message.edit_text("Заказов пока нет.", reply_markup=admin_keyboard())
+        await safe_edit_text(callback.message, "Заказов пока нет.", reply_markup=admin_keyboard())
         return
     await render_admin_orders(callback.message, rows, "📦 Последние 15 заказов:")
 
@@ -1841,7 +1852,7 @@ async def admin_filter_menu(callback: CallbackQuery):
         for key, label in STATUSES.items()
     ]
     keyboard.append([InlineKeyboardButton(text="⬅️ Все заказы", callback_data="admin_orders")])
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         "🧭 Выбери статус заказов:",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard)
     )
@@ -1864,7 +1875,7 @@ async def admin_filter_status(callback: CallbackQuery):
             ORDER BY id DESC LIMIT 15
         """, status)
     if not rows:
-        await callback.message.edit_text(
+        await safe_edit_text(callback.message, 
             f"Заказов со статусом «{STATUSES[status]}» пока нет.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🧭 Другой статус", callback_data="admin_filter")],
@@ -1890,7 +1901,7 @@ async def admin_new_orders(callback: CallbackQuery):
             ORDER BY id DESC LIMIT 15
         """)
     if not rows:
-        await callback.message.edit_text("🆕 Новых заказов пока нет.", reply_markup=admin_keyboard())
+        await safe_edit_text(callback.message, "🆕 Новых заказов пока нет.", reply_markup=admin_keyboard())
         return
     await render_admin_orders(callback.message, rows, "🆕 Новые заказы:", "admin_home")
 
@@ -1909,7 +1920,7 @@ async def admin_other_orders(callback: CallbackQuery):
             ORDER BY id DESC LIMIT 15
         """)
     if not rows:
-        await callback.message.edit_text("📋 Других заказов пока нет.", reply_markup=admin_keyboard())
+        await safe_edit_text(callback.message, "📋 Других заказов пока нет.", reply_markup=admin_keyboard())
         return
     await render_admin_orders(callback.message, rows, "📋 Остальные заказы:", "admin_home")
 
@@ -1922,7 +1933,7 @@ async def admin_home(callback: CallbackQuery):
         return
 
     dashboard = await admin_dashboard_text()
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         dashboard,
         reply_markup=admin_keyboard()
     )
@@ -1936,7 +1947,7 @@ async def admin_refresh(callback: CallbackQuery):
 
     await safe_callback_answer(callback, "Статистика обновлена.")
     dashboard = await admin_dashboard_text()
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         dashboard,
         reply_markup=admin_keyboard()
     )
@@ -1960,7 +1971,7 @@ async def admin_stats(callback: CallbackQuery):
             "SELECT COUNT(*) FROM store_orders WHERE status='done'"
         )
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         f"📊 Статистика\n\n"
         f"Всего заказов: {total}\n"
         f"Новых: {new}\n"
@@ -1997,7 +2008,7 @@ async def admin_receipts(callback: CallbackQuery):
             )
 
         if not rows:
-            await callback.message.edit_text(
+            await safe_edit_text(callback.message, 
                 "🧾 Чеков, ожидающих проверки, нет.",
                 reply_markup=admin_keyboard()
             )
@@ -2059,7 +2070,7 @@ async def admin_finance(callback: CallbackQuery):
               AND receipt_file_id IS NOT NULL
         """)
     fmt = lambda value: f"{int(value or 0):,}".replace(",", " ")
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         "💰 ФИНАНСЫ DIGITAL AI\n"
         "━━━━━━━━━━━━━━━━━━\n"
         f"💵 Всего оплачено: {fmt(total_paid)} ₽\n"
@@ -2176,7 +2187,7 @@ async def admin_settings(callback: CallbackQuery):
         )]
     ])
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         f"⚙️ Настройки магазина\n\n"
         f"Название: {store_name}\n"
         f"Приветствие: {welcome}",
@@ -2358,7 +2369,7 @@ async def admin_order(callback: CallbackQuery):
             )
         ])
 
-    await callback.message.edit_text(
+    await safe_edit_text(callback.message, 
         f"📦 Заказ №{order_id}\n"
         f"━━━━━━━━━━━━━━━━━━\n"
         f"Товар: {row['product_name']}\n"
