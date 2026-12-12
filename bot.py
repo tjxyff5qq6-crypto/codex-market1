@@ -15,6 +15,7 @@ from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.dispatcher.event.bases import SkipHandler
 
 from aiogram.types import (
     Message, CallbackQuery, Update, WebAppInfo,
@@ -646,10 +647,10 @@ async def admin_promo_cancel(message: Message):
 @dp.message(F.text)
 async def admin_promo_create_input(message: Message):
     if message.from_user.id not in ADMIN_IDS:
-        return
+        raise SkipHandler
     state = await get_user_state(message.from_user.id)
     if not state or state["state_key"] != "admin_promo_create":
-        return
+        raise SkipHandler
     parts = (message.text or "").split()
     if len(parts) != 4:
         await message.answer("Неверный формат. Отправь: КОД СКИДКА% ЛИМИТ ДНИ\nПример: START10 10 100 7")
