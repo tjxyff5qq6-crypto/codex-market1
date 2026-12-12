@@ -3728,6 +3728,8 @@ async def handle_text(message: Message):
                 review_rating,
                 comment
             )
+            if review_id:
+                await award_achievement(conn, user_id, "first_review", "Первый отзыв", 25)
 
         await clear_user_state(user_id)
 
