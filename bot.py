@@ -2767,6 +2767,7 @@ async def miniapp_order_api(request):
 
     if (
         data.get("action") != "buy"
+        or not isinstance(key, str)
         or key not in PRODUCTS
         or quantity not in (5, 10, 15, 20)
         or method not in ("balance", "bank")
@@ -2886,8 +2887,12 @@ async def miniapp_receipt_api(request):
     try:
         order_id = int(data.get("order_id", 0))
         encoded = data.get("image", "")
+        filename = data.get("filename", "receipt.jpg")
         if not isinstance(encoded, str) or "," not in encoded:
             raise ValueError("invalid_image")
+        if not isinstance(filename, str):
+            filename = "receipt.jpg"
+        filename = os.path.basename(filename)[:100] or "receipt.jpg"
         raw_image = base64.b64decode(encoded.split(",", 1)[1], validate=True)
     except (ValueError, TypeError):
         return web.json_response({"ok": False, "error": "invalid_image"}, status=400)
@@ -2930,14 +2935,14 @@ async def miniapp_receipt_api(request):
     sent_file_id = None
     for admin_id in ADMIN_IDS:
         try:
-            sent = await bot.send_photo(
+            sent = await bot.send_document(
                 admin_id,
-                BufferedInputFile(raw_image, filename=f"receipt_{order_id}.jpg"),
+                BufferedInputFile(raw_image, filename=filename),
                 caption=caption,
                 reply_markup=keyboard
             )
-            if sent.photo:
-                sent_file_id = sent.photo[-1].file_id
+            if sent.document:
+                sent_file_id = sent.document.file_id
         except Exception:
             logging.exception("Mini App: не удалось отправить чек администратору %s", admin_id)
 
