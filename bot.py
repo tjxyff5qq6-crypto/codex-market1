@@ -3022,7 +3022,7 @@ async def telegram_webhook(request):
     return web.Response(text="OK")
 
 
-app = web.Application()
+app = web.Application(client_max_size=12 * 1024 * 1024)
 app.router.add_get("/", health)
 app.router.add_get("/miniapp/data", miniapp_data_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
