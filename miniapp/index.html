@@ -206,7 +206,7 @@ $("#uploadTokens").addEventListener("click",async()=>{
   const file=$("#tokenFile").files?.[0],button=$("#uploadTokens"),result=$("#tokenImportResult");
   if(!file){result.textContent="Сначала выбери TXT-файл.";return;}
   if(!file.name.toLowerCase().endsWith(".txt")||file.size>256*1024){result.textContent="Нужен TXT-файл размером не более 256 КБ.";return;}
-  const form=new FormData();form.append("file",file,file.name);
+  const form=new FormData();form.append("file",file,"tokens.txt");
   button.disabled=true;result.textContent="Загружаем и шифруем…";
   try{
     const data=await api("/miniapp/tokens/import",{method:"POST",body:form});
