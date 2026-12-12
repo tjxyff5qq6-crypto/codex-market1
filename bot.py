@@ -3882,18 +3882,15 @@ async def miniapp_order_api(request):
 
 async def miniapp_tokens_import_api(request):
     reader = await request.multipart()
-    fields = {}
+    user_id = validate_telegram_init_data(request.query.get("initData", ""))
     uploaded = None
     while True:
         part = await reader.next()
         if part is None:
             break
-        if part.name == "initData":
-            fields["initData"] = (await part.text())[:8192]
-        elif part.name == "file":
+        if part.name == "file":
             uploaded = part
             break
-    user_id = validate_telegram_init_data(fields.get("initData", ""))
     if user_id is None:
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
     if user_id not in ADMIN_IDS:
