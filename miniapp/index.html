@@ -196,7 +196,7 @@ $("#receiptFile").addEventListener("change",async event=>{
   const reader=new FileReader();
   reader.onload=async()=>{
     try{
-      await api("/miniapp/receipt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order_id:currentOrder,image:reader.result})});
+      await api("/miniapp/receipt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order_id:currentOrder,image:reader.result,filename:file.name})});
       $("#receiptMessage").textContent="✓ Чек отправлен администраторам на проверку.";
       $("#receiptMessage").className="note success";tg?.HapticFeedback?.notificationOccurred("success");
     }catch(e){$("#receiptMessage").textContent="Не удалось отправить чек. Попробуй ещё раз.";$("#receiptMessage").className="note error"}
