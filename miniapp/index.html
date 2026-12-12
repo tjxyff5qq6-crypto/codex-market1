@@ -127,6 +127,26 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="section">Уведомления</div><div id="notificationsList" class="order-meta">Загрузка…</div>
 </div>
 </section>
+
+<section id="cases" class="hidden">
+<h1>Кейсы DIGITAL AI</h1><p class="sub">Открывай ежедневный бесплатный кейс или получай гарантированный товар в платном кейсе.</p>
+<div class="card">
+<div class="product-art"><div class="logo">FREE</div></div>
+<div class="eyebrow">ЕЖЕДНЕВНЫЙ БОНУС</div><div class="name">Бесплатный кейс</div>
+<div class="desc">Случайный небольшой бонус на внутренний баланс: 5, 10, 15 или 20 ₽. Один раз в сутки.</div>
+<button class="cta" id="openDailyCase">Открыть бесплатно</button>
+<div id="dailyCaseResult" class="note"></div>
+</div>
+<div class="card">
+<div class="product-art"><div class="logo">CODEX</div></div>
+<div class="eyebrow">ГАРАНТИРОВАННАЯ НАГРАДА</div><div class="name">Codex Mini Case</div>
+<div class="desc">Стоимость — 150 ₽ с баланса. Ты гарантированно получишь 1 единицу Codex. Никакой случайной выдачи в платном кейсе.</div>
+<div class="total"><span>Стоимость</span><strong>150 ₽</strong></div>
+<button class="cta" id="openPaidCase">Получить 1 Codex за 150 ₽</button>
+<div id="paidCaseResult" class="note"></div>
+</div>
+<div class="card"><div class="section">История кейсов</div><div id="caseHistory" class="order-meta">Загрузка…</div></div>
+</section>
 <section id="support" class="hidden">
 <h1>Поддержка PRO</h1><p class="sub">Отправь вопрос администраторам прямо из Mini App.</p>
 <div class="card">
@@ -141,7 +161,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <button class="active" data-page="shop">🛍 Магазин</button>
 <button data-page="orders">📦 Заказы</button>
 <button data-page="profile">👤 Профиль</button>
-<button data-page="perks">🎁 Бонусы</button>
+<button data-page="cases">🎁 Кейсы</button>
 <button data-page="support">💬 Поддержка</button>
 </nav>
 
@@ -154,9 +174,9 @@ let checkoutIdempotencyKey=null;
 function makeIdempotencyKey(){return window.crypto?.randomUUID?window.crypto.randomUUID():(Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));}
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
-  ["shop","checkout","payment","orders","profile","perks","support"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
+  ["shop","checkout","payment","orders","profile","perks","cases","support"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
-  if(page==="orders"||page==="profile"||page==="perks"||page==="support")loadData();
+  if(page==="orders"||page==="profile"||page==="perks"||page==="cases"||page==="support")loadData();
 }
 async function api(path,options={}){
   if(!tg?.initData)throw new Error("Открой Mini App через Telegram-бота.");
@@ -340,6 +360,21 @@ $("#refreshOrders").addEventListener("click",loadData);
 $("#profileOrders").addEventListener("click",()=>show("orders"));
 document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
 $("#copyRef").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("#refLink").textContent);$("#copyRef").textContent="Ссылка скопирована";}catch(e){alert("Не удалось скопировать автоматически. Выдели ссылку и скопируй её.");}});
+$("#openDailyCase").addEventListener("click",async()=>{
+  const btn=$("#openDailyCase"),result=$("#dailyCaseResult");btn.disabled=true;result.textContent="Открываем кейс…";
+  try{const data=await api("/miniapp/cases/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,case_type:"daily"})});
+    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 Выпало: "+data.reward;result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData();
+  }catch(e){result.textContent=e.message==="daily_case_used"?"Бесплатный кейс уже открыт сегодня.":"Не удалось открыть кейс: "+e.message;result.className="note error";await loadData();}
+  finally{btn.disabled=false;}
+});
+$("#openPaidCase").addEventListener("click",async()=>{
+  if(!confirm("Списать 150 ₽ с баланса и получить гарантированно 1 единицу Codex?"))return;
+  const btn=$("#openPaidCase"),result=$("#paidCaseResult");btn.disabled=true;result.textContent="Оформляем…";
+  try{const data=await api("/miniapp/cases/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,case_type:"paid"})});
+    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 "+data.reward+". Заказ №"+data.order_id+(data.delivery_status==="sent"?". Товар отправлен в Telegram.":". Заказ ожидает обработки.");result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData();
+  }catch(e){const msg=e.message==="insufficient_balance"?"Недостаточно средств на балансе.":e.message==="case_out_of_stock"?"Сейчас нет доступных единиц Codex.":"Не удалось оформить кейс: "+e.message;result.textContent=msg;result.className="note error";await loadData();}
+  finally{btn.disabled=false;}
+});
 $("#sendSupport").addEventListener("click",async()=>{const message=$("#supportMessage").value.trim();if(!message){$("#supportResult").textContent="Сначала напиши сообщение.";return;}const btn=$("#sendSupport");btn.disabled=true;try{const result=await api("/miniapp/support",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,message})});$("#supportMessage").value="";$("#supportResult").textContent="Обращение №"+result.ticket_id+" отправлено.";await loadData();}catch(e){$("#supportResult").textContent="Не удалось отправить обращение. Попробуй позже.";}finally{btn.disabled=false;}});
 
 loadData();
