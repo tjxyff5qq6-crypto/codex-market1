@@ -132,7 +132,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 </section>
 
 <section id="cases" class="hidden">
-<h1>Кейсы DIGITAL AI</h1><p class="sub">Открывай ежедневный бесплатный кейс или получай гарантированный товар в платном кейсе.</p>
+<h1>Кейсы DIGITAL AI</h1><p class="sub">Ежедневный бесплатный бонус и фиксированный PREMIUM-набор с заранее известными наградами.</p>
 <div class="card">
 <div class="product-art"><div class="logo">FREE</div></div>
 <div class="eyebrow">ЕЖЕДНЕВНЫЙ БОНУС</div><div class="name">Бесплатный кейс</div>
@@ -141,13 +141,14 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div id="dailyCaseResult" class="note"></div>
 </div>
 <div class="card">
-<div class="product-art"><div class="logo">CODEX</div></div>
-<div class="eyebrow">ГАРАНТИРОВАННАЯ НАГРАДА</div><div class="name">Codex Mini Case</div>
-<div class="desc">Стоимость — 150 ₽ с баланса. Ты гарантированно получишь 1 единицу Codex. Никакой случайной выдачи в платном кейсе.</div>
-<div class="total"><span>Стоимость</span><strong>150 ₽</strong></div>
-<button class="cta" id="openPaidCase">Получить 1 Codex за 150 ₽</button>
+<div class="product-art"><div class="logo">PREMIUM</div></div>
+<div class="eyebrow">ФИКСИРОВАННЫЙ НАБОР · 1 РАЗ НА АККАУНТ</div><div class="name">DIGITAL AI PREMIUM</div>
+<div class="desc">За 300 ₽ с баланса ты гарантированно получаешь: 150 ₽ обратно на баланс, 1 единицу Codex, VIP на 7 дней с приоритетной поддержкой и персональный промокод на скидку 25% для одного следующего заказа Codex. Промокод действует 30 дней. Никаких случайных наград.</div>
+<div class="total"><span>Стоимость набора</span><strong>300 ₽</strong></div>
+<button class="cta" id="openPaidCase">Получить PREMIUM за 300 ₽</button>
 <div id="paidCaseResult" class="note"></div>
 </div>
+<div class="card"><div class="section">Мой VIP</div><div id="vipStatus" class="note">Проверяем статус…</div></div>
 <div id="adminPaidCaseControl" class="card hidden">
 <div class="eyebrow">ADMIN · НАСТРОЙКИ КЕЙСОВ</div>
 <div class="section">Управление платным кейсом</div>
@@ -226,14 +227,15 @@ async function loadData(){
     if(data.cases){
       $("#openDailyCase").disabled=!data.cases.daily_available;
       $("#openDailyCase").textContent=data.cases.daily_available?"Открыть бесплатно":"Уже открыто сегодня";
-      $("#openPaidCase").disabled=!data.cases.paid_available;
-      $("#openPaidCase").textContent=data.cases.paid_available?"Получить 1 Codex за 150 ₽":(data.cases.paid_case_enabled?"Временно нет товара":"Платный кейс пока отключён");
+      $("#openPaidCase").disabled=!data.cases.paid_available||data.cases.premium_claimed;
+      $("#openPaidCase").textContent=data.cases.premium_claimed?"PREMIUM уже получен":(data.cases.paid_available?"Получить PREMIUM за 300 ₽":(data.cases.paid_case_enabled?"Временно нет товара":"PREMIUM пока отключён"));
+      $("#vipStatus").textContent=data.vip_until?"VIP активен до "+new Date(data.vip_until).toLocaleString("ru-RU"):"VIP пока не активен.";
       $("#adminPaidCaseControl").classList.toggle("hidden",!data.is_admin);
       $("#togglePaidCase").textContent=data.cases.paid_case_enabled?"Отключить платный кейс":"Включить платный кейс";
       $("#togglePaidCase").dataset.enabled=data.cases.paid_case_enabled?"true":"false";
       const history=$("#caseHistory");history.replaceChildren();
       if(!data.cases.history?.length){history.textContent="Открытий пока нет.";}
-      else data.cases.history.forEach(item=>{const line=document.createElement("div");line.className="order";line.textContent=(item.type==="daily"?"Бесплатный кейс":"Платный кейс")+" · "+item.reward+(item.order_id?" · заказ №"+item.order_id:"");history.append(line);});
+      else data.cases.history.forEach(item=>{const line=document.createElement("div");line.className="order";line.textContent=(item.type==="daily"?"Бесплатный кейс":"DIGITAL AI PREMIUM")+" · "+item.reward+(item.order_id?" · заказ №"+item.order_id:"");history.append(line);});
     }
     $("#availableBalance").textContent=money(balance);
     const list=$("#ordersList");list.replaceChildren();
@@ -402,10 +404,10 @@ $("#openDailyCase").addEventListener("click",async()=>{
   finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
 });
 $("#openPaidCase").addEventListener("click",async()=>{
-  if(!confirm("Списать 150 ₽ с баланса и получить гарантированно 1 единицу Codex?"))return;
+  if(!confirm("Списать 300 ₽ с баланса за DIGITAL AI PREMIUM? В набор входят 150 ₽ на баланс, 1 Codex, VIP на 7 дней и персональный промокод 25% на один заказ Codex. Набор доступен один раз на аккаунт."))return;
   const btn=$("#openPaidCase"),result=$("#paidCaseResult");btn.disabled=true;btn.closest(".card").classList.add("case-opening");result.textContent="Открываем кейс…";
   try{const data=await api("/miniapp/cases/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,case_type:"paid"})});
-    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 "+data.reward+". Заказ №"+data.order_id+(data.delivery_status==="sent"?". Товар отправлен в Telegram.":". Заказ ожидает обработки.");result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData();
+    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 "+data.reward+". Твой промокод: "+data.promo_code+". Заказ №"+data.order_id+(data.delivery_status==="sent"?". Codex отправлен в Telegram.":". Codex ожидает обработки.");result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData();
   }catch(e){const msg=e.message==="insufficient_balance"?"Недостаточно средств на балансе.":e.message==="case_out_of_stock"?"Сейчас нет доступных единиц Codex.":"Не удалось оформить кейс: "+e.message;result.textContent=msg;result.className="note error";await loadData();}
   finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
 });
