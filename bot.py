@@ -7,6 +7,7 @@ import time
 import json
 import hmac
 import hashlib
+import base64
 from urllib.parse import parse_qsl
 
 
@@ -2684,6 +2685,56 @@ def validate_telegram_init_data(init_data: str):
         return None
 
 
+async def miniapp_data_api(request):
+    user_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO user_balances (user_id)
+            VALUES ($1)
+            ON CONFLICT (user_id) DO NOTHING
+        """, user_id)
+        balance = await conn.fetchval(
+            "SELECT balance FROM user_balances WHERE user_id = $1",
+            user_id
+        )
+        rows = await conn.fetch("""
+            SELECT id, product_name, quantity, total_amount, status,
+                   payment_method, created_at, receipt_file_id
+            FROM store_orders
+            WHERE user_id = $1
+            ORDER BY id DESC
+            LIMIT 30
+        """, user_id)
+
+    orders = [{
+        "id": row["id"],
+        "product": row["product_name"],
+        "quantity": row["quantity"],
+        "total": row["total_amount"],
+        "status": STATUSES.get(row["status"], row["status"]),
+        "payment_method": row["payment_method"] or "—",
+        "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+        "needs_receipt": (
+            row["payment_method"] == "bank"
+            and row["status"] == "new"
+            and row["receipt_file_id"] is None
+        )
+    } for row in rows]
+
+    return web.json_response({
+        "ok": True,
+        "balance": int(balance or 0),
+        "orders": orders,
+        "product": {
+            "name": PRODUCTS["codex"]["name"],
+            "price": int(PRODUCTS["codex"]["rub_price"])
+        }
+    })
+
+
 async def miniapp_order_api(request):
     try:
         data = await request.json()
@@ -2698,39 +2749,206 @@ async def miniapp_order_api(request):
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
 
     key = data.get("key")
+    method = data.get("method")
     try:
         quantity = int(data.get("quantity", 0))
     except (ValueError, TypeError):
         quantity = 0
 
-    if data.get("action") != "buy" or not isinstance(key, str) or key not in PRODUCTS or quantity not in (5, 10, 15, 20):
+    if (
+        data.get("action") != "buy"
+        or key not in PRODUCTS
+        or quantity not in (5, 10, 15, 20)
+        or method not in ("balance", "bank")
+    ):
         return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
 
     item = PRODUCTS[key]
     price = int(item["rub_price"])
     total_amount = quantity * price
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🏦 По реквизитам", callback_data=f"bank:{key}:{quantity}")],
-        [InlineKeyboardButton(text="💳 Оплатить с баланса", callback_data=f"balance_pay:{key}:{quantity}")],
-        [InlineKeyboardButton(text="⬅️ В магазин", web_app=WebAppInfo(url=f"{PUBLIC_URL}/app"))]
-    ])
+
+    if method == "balance":
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("""
+                    INSERT INTO user_balances (user_id)
+                    VALUES ($1)
+                    ON CONFLICT (user_id) DO NOTHING
+                """, user_id)
+
+                new_balance = await conn.fetchval("""
+                    UPDATE user_balances
+                    SET balance = balance - $2, updated_at = NOW()
+                    WHERE user_id = $1 AND balance >= $2
+                    RETURNING balance
+                """, user_id, total_amount)
+
+                if new_balance is None:
+                    balance = await conn.fetchval(
+                        "SELECT balance FROM user_balances WHERE user_id = $1",
+                        user_id
+                    )
+                    return web.json_response({
+                        "ok": False,
+                        "error": "insufficient_balance",
+                        "balance": int(balance or 0),
+                        "total": total_amount
+                    }, status=409)
+
+                order_id = await conn.fetchval("""
+                    INSERT INTO store_orders (
+                        user_id, product_key, product_name, status,
+                        payment_method, paid_at, quantity, total_amount
+                    )
+                    VALUES ($1, $2, $3, 'new', 'balance', NOW(), $4, $5)
+                    RETURNING id
+                """, user_id, key, item["name"], quantity, total_amount)
+
+                await conn.execute("""
+                    INSERT INTO balance_transactions (
+                        user_id, amount, transaction_type, status,
+                        description, completed_at
+                    )
+                    VALUES ($1, $2, 'purchase', 'completed', $3, NOW())
+                """, user_id, total_amount, f"Покупка заказа №{order_id}")
+
+                await conn.execute("""
+                    INSERT INTO store_order_status_history (order_id, status)
+                    VALUES ($1, 'new')
+                """, order_id)
+
+        await notify_admins(
+            f"🛒 НОВАЯ ОПЛАТА ЗАКАЗА\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"🧾 Заказ №{order_id}\n"
+            f"👤 Покупатель: {user_id}\n"
+            f"📦 Товар: {item['name']}\n"
+            f"📦 Количество: {quantity} шт.\n"
+            f"💰 Сумма: {total_amount} ₽\n"
+            f"💳 Способ оплаты: Баланс\n"
+            f"📌 Статус: Новый"
+        )
+        return web.json_response({
+            "ok": True, "method": method, "order_id": order_id,
+            "balance": int(new_balance), "total": total_amount
+        })
+
+    async with pool.acquire() as conn:
+        order_id = await conn.fetchval("""
+            INSERT INTO store_orders (
+                user_id, product_key, product_name, payment_method,
+                quantity, total_amount
+            )
+            VALUES ($1, $2, $3, 'bank', $4, $5)
+            RETURNING id
+        """, user_id, key, item["name"], quantity, total_amount)
+        await conn.execute("""
+            INSERT INTO store_order_status_history (order_id, status)
+            VALUES ($1, 'new')
+        """, order_id)
+
+    return web.json_response({
+        "ok": True,
+        "method": "bank",
+        "order_id": order_id,
+        "total": total_amount,
+        "bank": {
+            "name": "АЛЬФА БАНК",
+            "card": "XXXX XXXX XXXX XXXX",
+            "recipient": "IVAN IVANOV"
+        }
+    })
+
+
+async def miniapp_receipt_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
 
     try:
-        await bot.send_message(
-            user_id,
-            f"📦 ЗАКАЗ CODEX\n━━━━━━━━━━━━━━━━━━\n"
-            f"💻 Товар: {item['name']}\n"
-            f"📦 Количество: {quantity} шт.\n"
-            f"💰 Цена за штуку: {price} ₽\n"
-            f"💳 ИТОГО: {total_amount} ₽\n\n"
-            "Выбери способ оплаты:",
-            reply_markup=keyboard
-        )
-    except Exception:
-        logging.exception("Mini App: не удалось отправить оформление пользователю %s", user_id)
-        return web.json_response({"ok": False, "error": "telegram_send_failed"}, status=502)
+        order_id = int(data.get("order_id", 0))
+        encoded = data.get("image", "")
+        if not isinstance(encoded, str) or "," not in encoded:
+            raise ValueError("invalid_image")
+        raw_image = base64.b64decode(encoded.split(",", 1)[1], validate=True)
+    except (ValueError, TypeError):
+        return web.json_response({"ok": False, "error": "invalid_image"}, status=400)
 
-    return web.json_response({"ok": True})
+    if not raw_image or len(raw_image) > 8 * 1024 * 1024:
+        return web.json_response({"ok": False, "error": "image_too_large"}, status=400)
+
+    async with pool.acquire() as conn:
+        order = await conn.fetchrow("""
+            SELECT id, product_name, quantity, total_amount
+            FROM store_orders
+            WHERE id = $1 AND user_id = $2
+              AND payment_method = 'bank'
+              AND status = 'new' AND receipt_file_id IS NULL
+        """, order_id, user_id)
+
+    if not order:
+        return web.json_response({"ok": False, "error": "order_not_found"}, status=404)
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="✅ Подтвердить оплату",
+            callback_data=f"receipt_approve:{order_id}"
+        )],
+        [InlineKeyboardButton(
+            text="❌ Отклонить чек",
+            callback_data=f"receipt_reject:{order_id}"
+        )]
+    ])
+    caption = (
+        f"🧾 ЧЕК ИЗ MINI APP\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"Заказ №{order_id}\n"
+        f"Покупатель: {user_id}\n"
+        f"Товар: {order['product_name']}\n"
+        f"Количество: {order['quantity']} шт.\n"
+        f"Сумма: {order['total_amount']} ₽"
+    )
+
+    sent_file_id = None
+    for admin_id in ADMIN_IDS:
+        try:
+            sent = await bot.send_photo(
+                admin_id,
+                BufferedInputFile(raw_image, filename=f"receipt_{order_id}.jpg"),
+                caption=caption,
+                reply_markup=keyboard
+            )
+            if sent.photo:
+                sent_file_id = sent.photo[-1].file_id
+        except Exception:
+            logging.exception("Mini App: не удалось отправить чек администратору %s", admin_id)
+
+    if not sent_file_id:
+        return web.json_response({"ok": False, "error": "admin_delivery_failed"}, status=502)
+
+    async with pool.acquire() as conn:
+        updated = await conn.fetchval("""
+            UPDATE store_orders
+            SET receipt_file_id = $1,
+                receipt_submitted_at = NOW(),
+                updated_at = NOW()
+            WHERE id = $2 AND user_id = $3
+              AND status = 'new' AND receipt_file_id IS NULL
+            RETURNING id
+        """, sent_file_id, order_id, user_id)
+
+    if not updated:
+        return web.json_response({"ok": False, "error": "receipt_already_sent"}, status=409)
+
+    return web.json_response({"ok": True, "order_id": order_id})
 
 
 async def health(request):
@@ -2791,7 +3009,9 @@ async def telegram_webhook(request):
 
 app = web.Application()
 app.router.add_get("/", health)
+app.router.add_get("/miniapp/data", miniapp_data_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
+app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
 app.router.add_get(
     "/app",
     lambda request: web.FileResponse(os.path.join(os.path.dirname(__file__), "miniapp", "index.html"))
