@@ -210,7 +210,7 @@ $("#uploadTokens").addEventListener("click",async()=>{
   button.disabled=true;result.textContent="Загружаем и шифруем…";
   try{
     const data=await api("/miniapp/tokens/import?dryRun=1",{method:"POST",body:form});
-    result.textContent="Готово. Добавлено: "+data.added+" · Дубликатов: "+data.duplicates+" · Свободно: "+data.available+" · Повторно обработано заказов: "+data.retried_orders+".";
+    result.textContent="Проверка завершена. Новых токенов: "+data.new_tokens+". Дубликатов: "+data.duplicates+". Ничего не импортировано.";
     $("#tokenFile").value="";await loadData();
   }catch(e){result.textContent="Не удалось загрузить файл: "+e.message;}
   finally{button.disabled=false;}
