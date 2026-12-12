@@ -4,6 +4,7 @@ import logging
 import asyncio
 import asyncpg
 import time
+import json
 
 
 from aiohttp import web
@@ -14,7 +15,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import (
     Message, CallbackQuery, Update,
     InlineKeyboardMarkup, InlineKeyboardButton,
-    LabeledPrice, PreCheckoutQuery
+    LabeledPrice, PreCheckoutQuery, BufferedInputFile
 )
 
 
@@ -1939,6 +1940,68 @@ async def admin_stats(callback: CallbackQuery):
         reply_markup=admin_keyboard()
     )
 
+@dp.callback_query(F.data == "admin_backup")
+async def admin_backup(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+
+    await callback.answer("Создаю резервную копию...")
+    table_names = [
+        "store_orders",
+        "store_settings",
+        "store_order_status_history",
+        "support_message_links",
+        "reviews",
+        "user_balances",
+        "balance_transactions",
+        "bot_user_states"
+    ]
+
+    backup = {
+        "project": "DIGITAL AI",
+        "created_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
+        "tables": {}
+    }
+
+    async with pool.acquire() as conn:
+        for table_name in table_names:
+            rows = await conn.fetch(f'SELECT * FROM "{table_name}"')
+            backup["tables"][table_name] = [dict(row) for row in rows]
+
+    content = json.dumps(backup, ensure_ascii=False, indent=2, default=str)
+    document = BufferedInputFile(
+        content.encode("utf-8"),
+        filename="digital_ai_backup.json"
+    )
+    await callback.message.answer_document(
+        document,
+        caption="💾 Резервная копия DIGITAL AI. Храни этот файл в безопасном месте."
+    )
+
+
+@dp.callback_query(F.data == "setting_name")
+async def setting_name(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+
+    await set_user_state(callback.from_user.id, "admin_setting", "store_name")
+    await callback.answer()
+    await callback.message.answer("Отправь новое название магазина текстовым сообщением.")
+
+
+@dp.callback_query(F.data == "setting_welcome")
+async def setting_welcome(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+
+    await set_user_state(callback.from_user.id, "admin_setting", "welcome_text")
+    await callback.answer()
+    await callback.message.answer("Отправь новый текст приветствия текстовым сообщением.")
+
+
 @dp.callback_query(F.data == "admin_settings")
 async def admin_settings(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
@@ -2364,6 +2427,37 @@ async def handle_text(message: Message):
 
     
     user_state = await get_user_state(user_id)
+
+    if (
+        user_id in ADMIN_IDS
+        and user_state
+        and user_state["state_key"] == "admin_setting"
+    ):
+        setting_key = user_state["state_value"]
+        if setting_key not in ("store_name", "welcome_text"):
+            await clear_user_state(user_id)
+            await message.answer("Настройка не найдена. Открой раздел настроек заново.")
+            return
+
+        value = text_value.strip()
+        if not value:
+            await message.answer("Значение не должно быть пустым. Отправь текст ещё раз.")
+            return
+        if len(value) > 2000:
+            await message.answer("Слишком длинный текст. Максимум 2000 символов.")
+            return
+
+        async with pool.acquire() as conn:
+            await conn.execute("""
+                INSERT INTO store_settings (setting_key, setting_value)
+                VALUES ($1, $2)
+                ON CONFLICT (setting_key)
+                DO UPDATE SET setting_value = EXCLUDED.setting_value
+            """, setting_key, value)
+
+        await clear_user_state(user_id)
+        await message.answer("✅ Настройка сохранена.")
+        return
 
     if (
         user_id in ADMIN_IDS
