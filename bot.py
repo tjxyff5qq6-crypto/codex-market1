@@ -2195,6 +2195,15 @@ async def deliver_start(callback: CallbackQuery):
 
 @dp.message(Command("cancel_delivery"))
 async def cancel_delivery(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        await message.answer("Нет доступа.")
+        return
+
+    state = await get_user_state(message.from_user.id)
+    if not state or state["state_key"] != "delivery":
+        await message.answer("Нет активной выдачи заказа.")
+        return
+
     await clear_user_state(message.from_user.id)
     await message.answer("Выдача отменена.")
 
