@@ -596,7 +596,9 @@ async def miniapp_data(message: Message):
         return
 
     item = PRODUCTS[key]
-    price = int(item["rub_price"])
+    async with pool.acquire() as conn:
+        configured_price = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "codex_price")
+    price = int(configured_price or item["rub_price"])
     total_amount = quantity * price
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🏦 По реквизитам", callback_data=f"bank:{key}:{quantity}")],
@@ -903,7 +905,9 @@ async def product(callback: CallbackQuery):
         return
 
     item = PRODUCTS[key]
-    price = int(item["rub_price"])
+    async with pool.acquire() as conn:
+        configured_price = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "codex_price")
+    price = int(configured_price or item["rub_price"])
     min_quantity = int(item["min_quantity"])
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -979,7 +983,9 @@ async def select_quantity(callback: CallbackQuery):
     item = PRODUCTS[key]
 
     min_quantity = int(item["min_quantity"])
-    price = int(item["rub_price"])
+    async with pool.acquire() as conn:
+        configured_price = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "codex_price")
+    price = int(configured_price or item["rub_price"])
 
     if quantity not in (5, 10, 15, 20):
         await callback.message.answer(
@@ -1078,7 +1084,9 @@ async def bank_payment(callback: CallbackQuery):
     item = PRODUCTS[key]
 
     min_quantity = int(item["min_quantity"])
-    price = int(item["rub_price"])
+    async with pool.acquire() as conn:
+        configured_price = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "codex_price")
+    price = int(configured_price or item["rub_price"])
 
     
     if quantity not in (5, 10, 15, 20) or price <= 0:
@@ -1145,7 +1153,9 @@ async def balance_pay(callback: CallbackQuery):
     user_id = callback.from_user.id
 
     min_quantity = int(item["min_quantity"])
-    price = int(item["rub_price"])
+    async with pool.acquire() as conn:
+        configured_price = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "codex_price")
+    price = int(configured_price or item["rub_price"])
 
     if quantity not in (5, 10, 15, 20) or quantity < min_quantity or price <= 0:
         await callback.message.answer(
