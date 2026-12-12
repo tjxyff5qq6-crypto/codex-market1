@@ -49,9 +49,9 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div id="adminTokenImport" class="card hidden">
 <div class="eyebrow">ADMIN · ЗАЩИЩЁННЫЙ ИМПОРТ</div>
 <div class="section">Загрузка токенов Codex</div>
-<p class="note">Выбери UTF-8 TXT-файл: один токен на строку, до 100 токенов. Файл передаётся по HTTPS прямо серверу; токены шифруются перед записью в базу и не отправляются сообщением в Telegram.</p>
+<p class="note">Выбери UTF-8 TXT-файл: один токен на строку, до 100 токенов. Проверка не сохраняет токены и не запускает выдачу заказов.</p>
 <input id="tokenFile" type="file" accept=".txt,text/plain" style="width:100%;margin:10px 0;color:var(--muted)">
-<button class="cta" id="uploadTokens">Загрузить и проверить ожидающие заказы</button>
+<button class="cta" id="uploadTokens">Проверить TXT-файл безопасно</button>
 <div id="tokenImportResult" class="note"></div>
 </div>
 </section>
