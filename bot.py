@@ -70,7 +70,6 @@ STATUSES = {
 support_users = set()
 delivery_wait = set()
 review_wait = {}
-receipt_wait = {}
 balance_receipt_wait = {}
 
 
@@ -297,8 +296,7 @@ async def init_db():
             CREATE TABLE IF NOT EXISTS balance_transactions (
                 id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT NOT NULL,
-                amount BIGINT NOT NULL,
-                transaction_type TEXT NOT NULL
+                amount BIGINT NOT NULL,                transaction_type TEXT NOT NULL
                     CHECK (transaction_type IN ('deposit', 'purchase', 'refund')),
                 status TEXT NOT NULL DEFAULT 'pending'
                     CHECK (status IN ('pending', 'completed', 'rejected')),
@@ -597,8 +595,7 @@ async def bank_payment(callback: CallbackQuery):
                 quantity,
                 total_amount
             )
-            VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING id
+            VALUES ($1, $2, $3, $4, $5, $6)            RETURNING id
         """,
             callback.from_user.id,
             key,
@@ -607,8 +604,6 @@ async def bank_payment(callback: CallbackQuery):
             quantity,
             total_amount
         )
-
-    receipt_wait[callback.from_user.id] = order_id
 
     await callback.message.answer(
         f"🔴 ALFA BANK\n"
@@ -897,8 +892,7 @@ async def successful_payment(message: Message):
     except asyncpg.UniqueViolationError:
         logging.exception(
             "Повторный ID платежа для заказа №%s",
-            order_id
-        )
+            order_id        )
         await notify_admins(
             f"🚨 Ошибка регистрации платежа!\n"
             f"Заказ №{order_id}\n"
@@ -1197,8 +1191,7 @@ async def topup_approve(callback: CallbackQuery):
 
                 await conn.execute("""
                     INSERT INTO user_balances (user_id)
-                    VALUES ($1)
-                    ON CONFLICT (user_id) DO NOTHING
+                    VALUES ($1)                    ON CONFLICT (user_id) DO NOTHING
                 """, user_id)
 
                 new_balance = await conn.fetchval("""
@@ -1497,8 +1490,7 @@ async def review_start(callback: CallbackQuery):
         reply_markup=keyboard
     )
 
-@dp.callback_query(F.data.startswith("review_rate:"))
-async def review_rate(callback: CallbackQuery):
+@dp.callback_query(F.data.startswith("review_rate:"))async def review_rate(callback: CallbackQuery):
     await callback.answer()
 
     _, order_id, rating = callback.data.split(":")
@@ -1797,7 +1789,6 @@ async def admin_other_orders(callback: CallbackQuery):
                 r["user_id"], error
             )
             buyer_name = str(r["user_id"])
-
         keyboard.append([
             InlineKeyboardButton(
                 text=f"№{r['id']} — {buyer_name} — {STATUSES.get(r['status'], r['status'])}",
@@ -2097,8 +2088,7 @@ async def change_status(callback: CallbackQuery):
     if new_status not in STATUSES:
         return
 
-    async with pool.acquire() as conn:
-        async with conn.transaction():
+    async with pool.acquire() as conn:        async with conn.transaction():
             row = await conn.fetchrow("""
                 UPDATE store_orders
                 SET status = $1, updated_at = NOW()
@@ -2176,32 +2166,37 @@ async def cancel_delivery(message: Message):
 @dp.message(F.photo)
 async def handle_receipt_photo(message: Message):
     user_id = message.from_user.id
-
-    if user_id not in receipt_wait:
-        return
-
-    order_id = receipt_wait[user_id]
     file_id = message.photo[-1].file_id
 
+    # Ищем ожидающий банковский заказ в PostgreSQL, а не в памяти.
+    # Поэтому ожидание чека сохраняется после перезапуска Render.
     async with pool.acquire() as conn:
         row = await conn.fetchrow("""
             UPDATE store_orders
             SET receipt_file_id = $1,
-                receipt_submitted_at = NOW()
-            WHERE id = $2
-              AND user_id = $3
+                receipt_submitted_at = NOW(),
+                updated_at = NOW()
+            WHERE id = (
+                SELECT id
+                FROM store_orders
+                WHERE user_id = $2
+                  AND payment_method = 'bank'
+                  AND status = 'new'
+                  AND receipt_file_id IS NULL
+                ORDER BY id DESC
+                LIMIT 1
+            )
+              AND user_id = $2
               AND payment_method = 'bank'
               AND status = 'new'
-            RETURNING product_name, quantity, total_amount
-        """, file_id, order_id, user_id)
+              AND receipt_file_id IS NULL
+            RETURNING id, product_name, quantity, total_amount
+        """, file_id, user_id)
 
     if not row:
-        receipt_wait.pop(user_id, None)
-        await message.answer(
-            "Заказ не найден или уже обработан."
-        )
         return
 
+    order_id = row["id"]
     sent = 0
 
     for admin_id in ADMIN_IDS:
@@ -2243,17 +2238,25 @@ async def handle_receipt_photo(message: Message):
             )
 
     if sent:
-        receipt_wait.pop(user_id, None)
         await message.answer(
-            "✅ Тестовое изображение отправлено администраторам."
+            "✅ Чек отправлен администраторам на проверку."
         )
     else:
+        async with pool.acquire() as conn:
+            await conn.execute("""
+                UPDATE store_orders
+                SET receipt_file_id = NULL,
+                    receipt_submitted_at = NULL,
+                    updated_at = NOW()
+                WHERE id = $1
+                  AND user_id = $2
+                  AND status = 'new'
+            """, order_id, user_id)
+
         await message.answer(
-            "Не удалось отправить изображение администраторам. "
-            "Попробуй ещё раз позже."
+            "❌ Не удалось отправить чек администраторам. "
+            "Попробуй отправить фото ещё раз."
         )
-
-
 
 
 @dp.message()
@@ -2397,8 +2400,7 @@ async def handle_text(message: Message):
                 async with pool.acquire() as conn:
                     await conn.execute("""
                         INSERT INTO support_message_links (
-                            admin_message_id, user_id
-                        )
+                            admin_message_id, user_id                        )
                         VALUES ($1, $2)
                         ON CONFLICT (admin_message_id)
                         DO UPDATE SET user_id = EXCLUDED.user_id
