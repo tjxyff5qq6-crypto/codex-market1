@@ -3713,8 +3713,14 @@ async def miniapp_cases_open_api(request):
             balance_row = await conn.fetchrow("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
             if int(balance_row["balance"] or 0) < 150:
                 return web.json_response({"ok": False, "error": "insufficient_balance"}, status=409)
-            stock = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
-            if int(stock or 0) < 1:
+            token_row = await conn.fetchrow("""
+                SELECT id FROM codex_tokens
+                WHERE status='available'
+                ORDER BY id
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            """)
+            if not token_row:
                 return web.json_response({"ok": False, "error": "case_out_of_stock"}, status=409)
             await conn.execute("UPDATE user_balances SET balance=balance-150, updated_at=NOW() WHERE user_id=$1", user_id)
             order_id = await conn.fetchval("""
@@ -3725,6 +3731,11 @@ async def miniapp_cases_open_api(request):
                 VALUES($1, 'codex', 'Codex Mini Case — 1 unit', 'paid', 1, 150, 150, NOW(), 'balance')
                 RETURNING id
             """, user_id)
+            await conn.execute("""
+                UPDATE codex_tokens
+                SET status='delivered', reserved_order_id=$1, delivered_at=NOW()
+                WHERE id=$2 AND status='available'
+            """, order_id, token_row["id"])
             await conn.execute("""
                 INSERT INTO balance_transactions(user_id, amount, transaction_type, status, description, completed_at)
                 VALUES($1, -150, 'purchase', 'completed', 'Платный кейс: гарантированно 1 единица Codex', NOW())
