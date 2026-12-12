@@ -416,6 +416,7 @@ document.querySelectorAll(".method").forEach(b=>b.addEventListener("click",()=>{
 }));
 $("#continue").addEventListener("click",async()=>{
   checkoutIdempotencyKey=makeIdempotencyKey();
+  $("#pointsToUse").value="";updateCheckoutTotal();
   promoCode="";promoDiscount=0;promoValidated=false;
   $("#promoInput").value="";$("#promoMessage").textContent="";$("#promoMessage").className="promo-message";
   $("#discountLine").classList.add("hidden");
