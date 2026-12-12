@@ -134,23 +134,19 @@ def admin_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(
-                text="📦 Все заказы",
+                text="📦 Заказы",
                 callback_data="admin_orders"
-            )
-        ],
-        [
+            ),
             InlineKeyboardButton(
-                text="🆕 Новые заказы",
+                text="🆕 Новые",
                 callback_data="admin_new_orders"
             )
         ],
         [
             InlineKeyboardButton(
-                text="📋 Остальные заказы",
+                text="📋 Остальные",
                 callback_data="admin_other_orders"
-            )
-        ],
-        [
+            ),
             InlineKeyboardButton(
                 text="📊 Статистика",
                 callback_data="admin_stats"
@@ -160,17 +156,15 @@ def admin_keyboard():
             InlineKeyboardButton(
                 text="⭐ Отзывы",
                 callback_data="admin_reviews"
-            )
-        ],
-        [
+            ),
             InlineKeyboardButton(
-                text="⚙️ Настройки магазина",
+                text="⚙️ Настройки",
                 callback_data="admin_settings"
             )
         ],
         [
             InlineKeyboardButton(
-                text="💾 Резервное копирование",
+                text="💾 Резервные копии",
                 callback_data="admin_backup"
             )
         ]
@@ -392,7 +386,7 @@ async def admin(message: Message):
         return
 
     await message.answer(
-        "⚙️ Панель администратора",
+        "🚀 DIGITAL AI | Админ-панель\n\nВыберите нужный раздел:",
         reply_markup=admin_keyboard()
     )
 
@@ -1856,7 +1850,7 @@ async def admin_home(callback: CallbackQuery):
         return
 
     await callback.message.edit_text(
-        "⚙️ Панель администратора",
+        "🚀 DIGITAL AI | Админ-панель\n\nВыберите нужный раздел:",
         reply_markup=admin_keyboard()
     )
 
