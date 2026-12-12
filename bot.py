@@ -2273,6 +2273,8 @@ async def admin_backup(callback: CallbackQuery):
     await safe_callback_answer(callback, "Создаю резервную копию...")
     table_names = [
         "store_orders",
+        "promo_codes",
+        "promo_redemptions",
         "store_settings",
         "store_order_status_history",
         "support_message_links",
@@ -3058,8 +3060,9 @@ async def miniapp_data_api(request):
             user_id
         )
         rows = await conn.fetch("""
-            SELECT id, product_name, quantity, total_amount, status,
-                   payment_method, created_at, receipt_file_id
+            SELECT id, product_name, quantity, total_amount, subtotal_amount,
+                   discount_amount, promo_code, status, payment_method,
+                   created_at, receipt_file_id
             FROM store_orders
             WHERE user_id = $1
             ORDER BY id DESC
@@ -3071,6 +3074,9 @@ async def miniapp_data_api(request):
         "product": row["product_name"],
         "quantity": row["quantity"],
         "total": row["total_amount"],
+        "subtotal": row["subtotal_amount"],
+        "discount": row["discount_amount"],
+        "promo_code": row["promo_code"],
         "status": STATUSES.get(row["status"], row["status"]),
         "payment_method": row["payment_method"] or "—",
         "created_at": row["created_at"].isoformat() if row["created_at"] else None,
