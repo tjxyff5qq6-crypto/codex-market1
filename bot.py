@@ -703,8 +703,13 @@ async def init_db():
             )
         """)
         await conn.execute("""
+            ALTER TABLE case_openings
+            ADD COLUMN IF NOT EXISTS opened_day DATE NOT NULL
+            DEFAULT ((NOW() AT TIME ZONE 'UTC')::date)
+        """)
+        await conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_case_daily_once
-            ON case_openings(user_id, (created_at::date))
+            ON case_openings(user_id, opened_day)
             WHERE case_type='daily'
         """)
 
@@ -3672,7 +3677,7 @@ async def miniapp_cases_open_api(request):
                 already = await conn.fetchval("""
                     SELECT id FROM case_openings
                     WHERE user_id=$1 AND case_type='daily'
-                      AND created_at::date=(NOW() AT TIME ZONE 'UTC')::date
+                      AND opened_day=(NOW() AT TIME ZONE 'UTC')::date
                     FOR UPDATE
                 """, user_id)
                 if already:
@@ -3681,6 +3686,7 @@ async def miniapp_cases_open_api(request):
                     INSERT INTO user_balances(user_id, balance)
                     VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
                 """, user_id)
+                await conn.fetchrow("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
                 await conn.execute("""
                     UPDATE user_balances SET balance=balance+$2, updated_at=NOW()
                     WHERE user_id=$1
@@ -3766,7 +3772,7 @@ async def miniapp_data_api(request):
         daily_case_used = await conn.fetchval("""
             SELECT EXISTS(SELECT 1 FROM case_openings
                 WHERE user_id=$1 AND case_type='daily'
-                  AND created_at::date=(NOW() AT TIME ZONE 'UTC')::date)
+                  AND opened_day=(NOW() AT TIME ZONE 'UTC')::date)
         """, user_id)
         case_stock = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
         support_rows = await conn.fetch("SELECT id, message, status FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5", user_id)
