@@ -3679,7 +3679,13 @@ async def miniapp_support_api(request):
     async with pool.acquire() as conn:
         ticket_id = await conn.fetchval("INSERT INTO support_tickets (user_id, message) VALUES ($1, $2) RETURNING id", user_id, message_text.strip())
     await add_user_notification(user_id, "💬 Обращение отправлено", f"Обращение №{ticket_id} передано поддержке.")
-    await notify_admins(f"💬 НОВОЕ ОБРАЩЕНИЕ №{ticket_id}\nПокупатель: {user_id}\n\n{message_text.strip()}")
+    for admin_id in ADMIN_IDS:
+        try:
+            admin_message = await bot.send_message(admin_id, f"💬 НОВОЕ ОБРАЩЕНИЕ №{ticket_id}\nПокупатель: {user_id}\n\n{message_text.strip()}\n\nОтветь на это сообщение, чтобы написать покупателю.")
+            async with pool.acquire() as conn:
+                await conn.execute("INSERT INTO support_message_links (admin_message_id, user_id) VALUES ($1, $2) ON CONFLICT (admin_message_id) DO UPDATE SET user_id=EXCLUDED.user_id", admin_message.message_id, user_id)
+        except Exception:
+            logging.exception("Не удалось уведомить администратора о тикете поддержки")
     return web.json_response({"ok": True, "ticket_id": ticket_id})
 
 async def miniapp_receipt_api(request):
