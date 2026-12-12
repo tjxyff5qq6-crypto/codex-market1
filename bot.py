@@ -445,6 +445,46 @@ async def init_db():
         """)
 
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS product_inventory (
+                product_key TEXT PRIMARY KEY,
+                stock INTEGER NOT NULL DEFAULT 10000 CHECK (stock >= 0),
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            INSERT INTO product_inventory (product_key, stock)
+            VALUES ('codex', 10000)
+            ON CONFLICT (product_key) DO NOTHING
+        """)
+        await conn.execute("""
+            INSERT INTO store_settings (setting_key, setting_value)
+            VALUES ('codex_price', '150'), ('sales_enabled', 'true')
+            ON CONFLICT (setting_key) DO NOTHING
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_notifications (
+                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
+                title TEXT NOT NULL, body TEXT NOT NULL,
+                is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_profiles (
+                user_id BIGINT PRIMARY KEY, referred_by BIGINT,
+                referral_rewarded BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS support_tickets (
+                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
+                message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
 async def set_user_state(user_id: int, state_key: str, state_value: str = None):
     async with pool.acquire() as conn:
         await conn.execute("""
