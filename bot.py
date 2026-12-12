@@ -1905,6 +1905,108 @@ async def admin_settings(callback: CallbackQuery):
     )
 
 
+@dp.callback_query(F.data.startswith("receipt_approve:"))
+async def receipt_approve(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.")
+        return
+
+    await callback.answer()
+
+    try:
+        order_id = int(callback.data.split(":")[1])
+    except (ValueError, IndexError):
+        return
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow("""
+                UPDATE store_orders
+                SET status = 'paid',
+                    paid_at = NOW(),
+                    updated_at = NOW()
+                WHERE id = $1
+                  AND payment_method = 'bank'
+                  AND status = 'new'
+                  AND receipt_file_id IS NOT NULL
+                RETURNING user_id, product_name, quantity, total_amount
+            """, order_id)
+
+            if row:
+                await conn.execute("""
+                    INSERT INTO store_order_status_history (order_id, status)
+                    VALUES ($1, 'paid')
+                """, order_id)
+
+    if not row:
+        await callback.message.answer("Чек уже обработан или заказ не найден.")
+        return
+
+    try:
+        await bot.send_message(
+            row["user_id"],
+            f"✅ Оплата заказа №{order_id} подтверждена!\n\n"
+            f"Товар: {row['product_name']}\n"
+            f"Количество: {row['quantity']} шт.\n"
+            f"Сумма: {row['total_amount']} ₽\n"
+            "Заказ передан в обработку."
+        )
+    except Exception:
+        logging.exception("Не удалось уведомить покупателя о подтверждении чека")
+
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.message.answer(f"✅ Оплата заказа №{order_id} подтверждена.")
+
+
+@dp.callback_query(F.data.startswith("receipt_reject:"))
+async def receipt_reject(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.")
+        return
+
+    await callback.answer()
+
+    try:
+        order_id = int(callback.data.split(":")[1])
+    except (ValueError, IndexError):
+        return
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow("""
+                UPDATE store_orders
+                SET status = 'cancelled',
+                    updated_at = NOW()
+                WHERE id = $1
+                  AND payment_method = 'bank'
+                  AND status = 'new'
+                  AND receipt_file_id IS NOT NULL
+                RETURNING user_id, product_name, quantity, total_amount
+            """, order_id)
+
+            if row:
+                await conn.execute("""
+                    INSERT INTO store_order_status_history (order_id, status)
+                    VALUES ($1, 'cancelled')
+                """, order_id)
+
+    if not row:
+        await callback.message.answer("Чек уже обработан или заказ не найден.")
+        return
+
+    try:
+        await bot.send_message(
+            row["user_id"],
+            f"❌ Чек по заказу №{order_id} не подтверждён.\n"
+            "Пожалуйста, свяжись с поддержкой для уточнения."
+        )
+    except Exception:
+        logging.exception("Не удалось уведомить покупателя об отклонении чека")
+
+    await callback.message.edit_reply_markup(reply_markup=None)
+    await callback.message.answer(f"❌ Чек по заказу №{order_id} отклонён.")
+
+
 @dp.callback_query(F.data.startswith("admin_order:"))
 async def admin_order(callback: CallbackQuery):
     await callback.answer()
@@ -2104,18 +2206,34 @@ async def handle_receipt_photo(message: Message):
 
     for admin_id in ADMIN_IDS:
         try:
+            receipt_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="✅ Подтвердить оплату",
+                        callback_data=f"receipt_approve:{order_id}"
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        text="❌ Отклонить чек",
+                        callback_data=f"receipt_reject:{order_id}"
+                    )
+                ]
+            ])
+
             await bot.send_photo(
                 admin_id,
                 photo=file_id,
                 caption=(
-                    f"🧾 изображение\n"
+                    f"🧾 ЧЕК НА ПРОВЕРКУ\n"
                     f"━━━━━━━━━━━━━━━━━━\n"
                     f"Заказ №{order_id}\n"
                     f"Товар: {row['product_name']}\n"
                     f"Количество: {row['quantity']} шт.\n"
                     f"Сумма: {row['total_amount']} ₽\n"
                     f"Покупатель: {user_id}"
-                )
+                ),
+                reply_markup=receipt_keyboard
             )
             sent += 1
         except Exception:
