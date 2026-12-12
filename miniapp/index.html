@@ -71,6 +71,14 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <button class="cta" id="creditBalanceButton">Начислить на баланс</button>
  <div id="creditBalanceResult" class="note"></div>
 </div>
+<div id="adminBroadcast" class="card hidden">
+ <div class="eyebrow">ADMIN · РАССЫЛКИ</div>
+ <div class="section">Сообщение покупателям</div>
+ <p class="note">Сообщение получат пользователи, которые уже запускали бота или открывали Mini App. Перед отправкой будет подтверждение.</p>
+ <textarea id="broadcastMessage" maxlength="3000" placeholder="Текст объявления..." style="width:100%;min-height:110px;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text)"></textarea>
+ <button class="cta" id="sendBroadcast" style="margin-top:10px">Подготовить рассылку</button>
+ <div id="broadcastResult" class="note"></div>
+</div>
 </section>
 
 <section id="checkout" class="hidden">
@@ -132,7 +140,16 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="eyebrow">⭐ VIP-СТАТУС</div><div class="price" id="vipPerksStatus">Не активен</div>
 <div class="note" id="vipPerksUntil">VIP открывает приоритетную очередь поддержки на срок действия статуса.</div>
 <div class="section">VIP-привилегии</div>
-<div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>🎁 Доступ к специальным VIP-предложениям — новые акции будут отмечаться здесь.</div>
+<div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>✨ Удвоенное начисление бонусных баллов: 2 балла за каждые 100 ₽<br>🎁 Доступ к специальным VIP-предложениям.</div>
+</div>
+<div class="card">
+<div class="eyebrow">⭐ БОНУСНЫЙ СЧЁТ</div>
+<div class="price" id="loyaltyPoints">0 баллов</div>
+<div class="note" id="loyaltyLifetime">Всего заработано: 0 баллов.</div>
+<div class="section">Как начисляются баллы</div>
+<div class="order-meta">Обычный аккаунт: 1 балл за каждые 100 ₽ завершённых покупок. VIP: 2 балла за каждые 100 ₽. Баллы будут доступны для оплаты будущих заказов.</div>
+<div class="section">Мои достижения</div>
+<div id="achievementsList" class="order-meta">Загрузка достижений…</div>
 </div>
 <div class="card">
 <div class="eyebrow">VIP-УРОВЕНЬ</div><div class="price" id="vipTier">Bronze</div>
@@ -229,6 +246,7 @@ async function loadData(){
     const data=await api("/miniapp/data");
     $("#adminTokenImport").classList.toggle("hidden",!data.is_admin);
     $("#adminBalanceCredit").classList.toggle("hidden",!data.is_admin);
+     $("#adminBroadcast").classList.toggle("hidden",!data.is_admin);
     balance=data.balance;
     if(data.product){
       unitPrice=Number(data.product.price||150);
@@ -248,6 +266,18 @@ async function loadData(){
        :"VIP не активен. Получить VIP можно в кейсе DIGITAL AI PREMIUM.";
      $("#profileVipCard").style.borderColor=vipActive?"#b58a43":"#6846a0";
     if(data.loyalty){$("#vipTier").textContent=data.loyalty.tier;$("#vipSpend").textContent="Оплачено: "+money(data.loyalty.paid_total);}
+     $("#loyaltyPoints").textContent=Number(data.loyalty_points||0).toLocaleString("ru-RU")+" баллов";
+     $("#loyaltyLifetime").textContent="Всего заработано: "+Number(data.loyalty_lifetime||0).toLocaleString("ru-RU")+" баллов.";
+     const achievements=$("#achievementsList");achievements.replaceChildren();
+     const achievementNames={first_order:"Первая покупка",five_orders:"Постоянный покупатель",ten_orders:"Верный клиент",spent_5000:"Покупки на 5 000 ₽"};
+     const achievementRewards={first_order:25,five_orders:50,ten_orders:100,spent_5000:100};
+     const unlocked=new Map((data.achievements||[]).map(a=>[a.key,a]));
+     Object.keys(achievementNames).forEach(key=>{
+       const line=document.createElement("div");line.className="order";
+       const done=unlocked.has(key);
+       line.textContent=(done?"🏆 ":"🔒 ")+achievementNames[key]+" · "+achievementRewards[key]+" баллов"+(done?" · получено":" · ещё не открыто");
+       achievements.append(line);
+     });
     if(data.referral){$("#refLink").textContent=data.referral.link;$("#refStats").textContent="Приглашено: "+data.referral.count+" · Бонусов начислено: "+data.referral.rewarded+" · Бонус за первую завершённую покупку: "+money(data.referral.reward);}
     const notificationList=$("#notificationsList");notificationList.textContent=data.notifications?.length?data.notifications.map(n=>n.title+": "+n.body).join("\n"):"Пока уведомлений нет.";
     const supportTickets=data.support_tickets||[];
@@ -324,6 +354,31 @@ $("#creditBalanceButton").addEventListener("click",async()=>{
   }catch(e){result.textContent=(e.message==="username_not_found"?"Пользователь с таким @username не найден. Сначала он должен открыть бота или Mini App. ":"Не удалось выполнить начисление: ")+e.message+" Если запрос мог пройти, повтори отправку — защита не допустит повторного начисления.";result.className="note error";}
   finally{button.disabled=false;button.textContent="Начислить на баланс";}
 });
+
+let activeBroadcastJob=null;
+$("#sendBroadcast").addEventListener("click",async()=>{
+  const message=$("#broadcastMessage").value.trim(),btn=$("#sendBroadcast"),result=$("#broadcastResult");
+  if(!message){result.textContent="Напиши текст рассылки.";result.className="note error";return;}
+  if(!confirm("Отправить сообщение всем пользователям, которые запускали бота или открывали Mini App?"))return;
+  btn.disabled=true;btn.textContent="Запускаем…";result.textContent="Создаём задачу рассылки…";
+  try{
+    const job=await api("/miniapp/admin/broadcast",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,message})});
+    activeBroadcastJob=job.job_id;$("#broadcastMessage").value="";
+    result.textContent="Рассылка №"+job.job_id+" запущена. Получателей: "+job.total+".";
+    pollBroadcastStatus();
+  }catch(e){result.textContent=e.message==="no_recipients"?"Пока нет пользователей для рассылки.":"Не удалось запустить рассылку: "+e.message;result.className="note error";btn.disabled=false;btn.textContent="Подготовить рассылку";}
+});
+async function pollBroadcastStatus(){
+  if(!activeBroadcastJob)return;
+  const btn=$("#sendBroadcast"),result=$("#broadcastResult");
+  try{
+    const job=await api("/miniapp/admin/broadcast/status?job_id="+encodeURIComponent(activeBroadcastJob));
+    result.textContent="Рассылка №"+job.job_id+": "+job.sent+" отправлено, "+job.failed+" не доставлено из "+job.total+". Статус: "+job.status+".";
+    if(["done","failed","interrupted"].includes(job.status)){activeBroadcastJob=null;btn.disabled=false;btn.textContent="Подготовить рассылку";return;}
+    setTimeout(pollBroadcastStatus,2500);
+  }catch(e){result.textContent="Не удалось проверить статус: "+e.message;activeBroadcastJob=null;btn.disabled=false;btn.textContent="Подготовить рассылку";}
+}
+
 $("#uploadTokens").addEventListener("click",async()=>{
   const file=$("#tokenFile").files?.[0],button=$("#uploadTokens"),result=$("#tokenImportResult");
   if(!file){result.textContent="Сначала выбери TXT-файл.";return;}
