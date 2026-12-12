@@ -214,6 +214,12 @@ def admin_keyboard():
                 text="💾 Резервные копии",
                 callback_data="admin_backup"
             )
+        ],
+        [
+            InlineKeyboardButton(
+                text="🎟 Промокоды",
+                callback_data="admin_promos"
+            )
         ]
     ])
 
@@ -402,6 +408,40 @@ async def init_db():
             )
         """)
 
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS subtotal_amount BIGINT NOT NULL DEFAULT 0
+        """)
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS discount_amount BIGINT NOT NULL DEFAULT 0
+        """)
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS promo_code TEXT
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS promo_codes (
+                code TEXT PRIMARY KEY,
+                discount_percent INTEGER NOT NULL CHECK (discount_percent BETWEEN 1 AND 90),
+                max_uses INTEGER NOT NULL CHECK (max_uses > 0),
+                uses_count INTEGER NOT NULL DEFAULT 0,
+                expires_at TIMESTAMPTZ,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS promo_redemptions (
+                id BIGSERIAL PRIMARY KEY,
+                promo_code TEXT NOT NULL REFERENCES promo_codes(code),
+                user_id BIGINT NOT NULL,
+                order_id BIGINT NOT NULL UNIQUE REFERENCES store_orders(id) ON DELETE CASCADE,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                UNIQUE (promo_code, user_id)
+            )
+        """)
+
 
 async def set_user_state(user_id: int, state_key: str, state_value: str = None):
     async with pool.acquire() as conn:
@@ -507,6 +547,142 @@ async def miniapp_data(message: Message):
         f"💳 ИТОГО: {total_amount} ₽\n\n"
         "Выбери способ оплаты:",
         reply_markup=keyboard
+    )
+
+
+@dp.callback_query(F.data == "admin_promos")
+async def admin_promos(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    await safe_callback_answer(callback)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT code, discount_percent, uses_count, max_uses, expires_at, is_active
+            FROM promo_codes ORDER BY created_at DESC LIMIT 20
+        """)
+    lines = [
+        "🎟 ПРОМОКОДЫ DIGITAL AI",
+        "━━━━━━━━━━━━━━━━━━",
+        "Создать: /promo_create КОД СКИДКА% ЛИМИТ ДНИ",
+        "Пример: /promo_create START10 10 100 7",
+        "Дни = 0 — без срока действия.",
+        "Отключить: /promo_disable КОД",
+        "Список: /promo_list",
+        ""
+    ]
+    if rows:
+        for row in rows:
+            expiry = row["expires_at"].strftime("%d.%m.%Y") if row["expires_at"] else "без срока"
+            state = "активен" if row["is_active"] else "выключен"
+            lines.append(
+                f"{row['code']} — {row['discount_percent']}% "
+                f"({row['uses_count']}/{row['max_uses']}) · {state} · {expiry}"
+            )
+    else:
+        lines.append("Промокодов пока нет.")
+    await safe_edit_text(
+        callback.message,
+        "\n".join(lines),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔄 Обновить", callback_data="admin_promos")],
+            [InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="admin_home")]
+        ])
+    )
+
+
+@dp.message(Command("promo_create"))
+async def promo_create_command(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        await message.answer("Нет доступа.")
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 5:
+        await message.answer(
+            "Формат: /promo_create КОД СКИДКА% ЛИМИТ ДНИ\n"
+            "Пример: /promo_create START10 10 100 7\n"
+            "Укажи 0 в днях, чтобы промокод не истекал."
+        )
+        return
+    code = parts[1].upper()
+    try:
+        percent, limit, days = map(int, parts[2:])
+    except ValueError:
+        await message.answer("Скидка, лимит и дни должны быть числами.")
+        return
+    if (
+        not code.isascii()
+        or not code.replace("_", "").replace("-", "").isalnum()
+        or not 3 <= len(code) <= 32
+        or not 1 <= percent <= 90
+        or not 1 <= limit <= 100000
+        or not 0 <= days <= 3650
+    ):
+        await message.answer("Проверь код (3–32 символа), скидку (1–90%), лимит и срок (0–3650 дней).")
+        return
+    async with pool.acquire() as conn:
+        created = await conn.fetchval("""
+            INSERT INTO promo_codes (code, discount_percent, max_uses, expires_at)
+            VALUES (
+                $1, $2, $3,
+                CASE WHEN $4 = 0 THEN NULL ELSE NOW() + ($4 * INTERVAL '1 day') END
+            )
+            ON CONFLICT (code) DO NOTHING
+            RETURNING code
+        """, code, percent, limit, days)
+    if created:
+        await message.answer(
+            f"✅ Промокод {code} создан.\n"
+            f"Скидка: {percent}%\nЛимит: {limit} использований\n"
+            f"Срок: {'без ограничения' if days == 0 else str(days) + ' дн.'}"
+        )
+    else:
+        await message.answer("Такой промокод уже существует. Используй другое название.")
+
+
+@dp.message(Command("promo_list"))
+async def promo_list_command(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        await message.answer("Нет доступа.")
+        return
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT code, discount_percent, uses_count, max_uses, expires_at, is_active
+            FROM promo_codes ORDER BY created_at DESC LIMIT 50
+        """)
+    if not rows:
+        await message.answer("Промокодов пока нет.")
+        return
+    lines = ["🎟 Промокоды DIGITAL AI:"]
+    for row in rows:
+        expiry = row["expires_at"].strftime("%d.%m.%Y") if row["expires_at"] else "без срока"
+        lines.append(
+            f"{row['code']} — {row['discount_percent']}% "
+            f"({row['uses_count']}/{row['max_uses']}) · "
+            f"{'активен' if row['is_active'] else 'выключен'} · {expiry}"
+        )
+    await message.answer("\n".join(lines))
+
+
+@dp.message(Command("promo_disable"))
+async def promo_disable_command(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        await message.answer("Нет доступа.")
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2:
+        await message.answer("Формат: /promo_disable КОД")
+        return
+    code = parts[1].strip().upper()
+    async with pool.acquire() as conn:
+        updated = await conn.fetchval("""
+            UPDATE promo_codes SET is_active = FALSE
+            WHERE code = $1 AND is_active = TRUE
+            RETURNING code
+        """, code)
+    await message.answer(
+        f"✅ Промокод {updated} отключён." if updated
+        else "Активный промокод с таким кодом не найден."
     )
 
 
@@ -2921,12 +3097,62 @@ async def miniapp_data_api(request):
     })
 
 
+async def miniapp_promo_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    code = data.get("code", "")
+    key = data.get("key")
+    try:
+        quantity = int(data.get("quantity", 0))
+    except (ValueError, TypeError):
+        quantity = 0
+    if not isinstance(code, str) or not code.strip() or len(code.strip()) > 32:
+        return web.json_response({"ok": False, "error": "invalid_promo_code"}, status=400)
+    if key not in PRODUCTS or quantity not in (5, 10, 15, 20):
+        return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
+    code = code.strip().upper()
+    subtotal = quantity * int(PRODUCTS[key]["rub_price"])
+    async with pool.acquire() as conn:
+        promo = await conn.fetchrow("""
+            SELECT discount_percent
+            FROM promo_codes
+            WHERE code = $1 AND is_active = TRUE
+              AND (expires_at IS NULL OR expires_at > NOW())
+              AND uses_count < max_uses
+        """, code)
+        if not promo:
+            return web.json_response({"ok": False, "error": "promo_invalid"}, status=404)
+        used = await conn.fetchval("""
+            SELECT EXISTS(
+                SELECT 1 FROM promo_redemptions
+                WHERE promo_code = $1 AND user_id = $2
+            )
+        """, code, user_id)
+    if used:
+        return web.json_response({"ok": False, "error": "promo_already_used"}, status=409)
+    discount = subtotal * int(promo["discount_percent"]) // 100
+    return web.json_response({
+        "ok": True,
+        "code": code,
+        "discount_percent": int(promo["discount_percent"]),
+        "subtotal": subtotal,
+        "discount": discount,
+        "total": subtotal - discount
+    })
+
+
 async def miniapp_order_api(request):
     try:
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
-
     if not isinstance(data, dict):
         return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
 
@@ -2936,11 +3162,16 @@ async def miniapp_order_api(request):
 
     key = data.get("key")
     method = data.get("method")
+    promo_code = data.get("promo_code", "")
+    if promo_code is None:
+        promo_code = ""
+    if not isinstance(promo_code, str) or len(promo_code.strip()) > 32:
+        return web.json_response({"ok": False, "error": "invalid_promo_code"}, status=400)
+    promo_code = promo_code.strip().upper() or None
     try:
         quantity = int(data.get("quantity", 0))
     except (ValueError, TypeError):
         quantity = 0
-
     if (
         data.get("action") != "buy"
         or not isinstance(key, str)
@@ -2951,25 +3182,53 @@ async def miniapp_order_api(request):
         return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
 
     item = PRODUCTS[key]
-    price = int(item["rub_price"])
-    total_amount = quantity * price
+    subtotal = quantity * int(item["rub_price"])
+    discount = 0
+    total_amount = subtotal
+    order_id = None
+    new_balance = None
 
-    if method == "balance":
-        async with pool.acquire() as conn:
-            async with conn.transaction():
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if promo_code:
+                promo = await conn.fetchrow("""
+                    UPDATE promo_codes
+                    SET uses_count = uses_count + 1
+                    WHERE code = $1 AND is_active = TRUE
+                      AND (expires_at IS NULL OR expires_at > NOW())
+                      AND uses_count < max_uses
+                      AND NOT EXISTS (
+                          SELECT 1 FROM promo_redemptions
+                          WHERE promo_code = $1 AND user_id = $2
+                      )
+                    RETURNING discount_percent
+                """, promo_code, user_id)
+                if not promo:
+                    already_used = await conn.fetchval("""
+                        SELECT EXISTS(
+                            SELECT 1 FROM promo_redemptions
+                            WHERE promo_code = $1 AND user_id = $2
+                        )
+                    """, promo_code, user_id)
+                    return web.json_response({
+                        "ok": False,
+                        "error": "promo_already_used" if already_used else "promo_invalid"
+                    }, status=409)
+                discount = subtotal * int(promo["discount_percent"]) // 100
+                total_amount = subtotal - discount
+
+            if method == "balance":
                 await conn.execute("""
                     INSERT INTO user_balances (user_id)
                     VALUES ($1)
                     ON CONFLICT (user_id) DO NOTHING
                 """, user_id)
-
                 new_balance = await conn.fetchval("""
                     UPDATE user_balances
                     SET balance = balance - $2, updated_at = NOW()
                     WHERE user_id = $1 AND balance >= $2
                     RETURNING balance
                 """, user_id, total_amount)
-
                 if new_balance is None:
                     balance = await conn.fetchval(
                         "SELECT balance FROM user_balances WHERE user_id = $1",
@@ -2985,12 +3244,12 @@ async def miniapp_order_api(request):
                 order_id = await conn.fetchval("""
                     INSERT INTO store_orders (
                         user_id, product_key, product_name, status,
-                        payment_method, paid_at, quantity, total_amount
+                        payment_method, paid_at, quantity, subtotal_amount,
+                        discount_amount, promo_code, total_amount
                     )
-                    VALUES ($1, $2, $3, 'new', 'balance', NOW(), $4, $5)
+                    VALUES ($1, $2, $3, 'new', 'balance', NOW(), $4, $5, $6, $7, $8)
                     RETURNING id
-                """, user_id, key, item["name"], quantity, total_amount)
-
+                """, user_id, key, item["name"], quantity, subtotal, discount, promo_code, total_amount)
                 await conn.execute("""
                     INSERT INTO balance_transactions (
                         user_id, amount, transaction_type, status,
@@ -2998,12 +3257,28 @@ async def miniapp_order_api(request):
                     )
                     VALUES ($1, $2, 'purchase', 'completed', $3, NOW())
                 """, user_id, total_amount, f"Покупка заказа №{order_id}")
+            else:
+                order_id = await conn.fetchval("""
+                    INSERT INTO store_orders (
+                        user_id, product_key, product_name, payment_method,
+                        quantity, subtotal_amount, discount_amount, promo_code, total_amount
+                    )
+                    VALUES ($1, $2, $3, 'bank', $4, $5, $6, $7, $8)
+                    RETURNING id
+                """, user_id, key, item["name"], quantity, subtotal, discount, promo_code, total_amount)
 
+            if promo_code:
                 await conn.execute("""
-                    INSERT INTO store_order_status_history (order_id, status)
-                    VALUES ($1, 'new')
-                """, order_id)
+                    INSERT INTO promo_redemptions (promo_code, user_id, order_id)
+                    VALUES ($1, $2, $3)
+                """, promo_code, user_id, order_id)
 
+            await conn.execute("""
+                INSERT INTO store_order_status_history (order_id, status)
+                VALUES ($1, 'new')
+            """, order_id)
+
+    if method == "balance":
         await notify_admins(
             f"🛒 НОВАЯ ОПЛАТА ЗАКАЗА\n"
             f"━━━━━━━━━━━━━━━━━━\n"
@@ -3011,40 +3286,27 @@ async def miniapp_order_api(request):
             f"👤 Покупатель: {user_id}\n"
             f"📦 Товар: {item['name']}\n"
             f"📦 Количество: {quantity} шт.\n"
-            f"💰 Сумма: {total_amount} ₽\n"
-            f"💳 Способ оплаты: Баланс\n"
-            f"📌 Статус: Новый",
+            f"💰 Сумма: {total_amount} ₽"
+            + (f"\n🎟 Промокод: {promo_code} (-{discount} ₽)" if promo_code else "")
+            + "\n💳 Способ оплаты: Баланс\n📌 Статус: Новый",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(
-                    text="Открыть заказ",
-                    callback_data=f"admin_order:{order_id}"
-                )]
+                [InlineKeyboardButton(text="Открыть заказ", callback_data=f"admin_order:{order_id}")]
             ])
         )
         return web.json_response({
             "ok": True, "method": method, "order_id": order_id,
-            "balance": int(new_balance), "total": total_amount
+            "balance": int(new_balance), "subtotal": subtotal,
+            "discount": discount, "total": total_amount, "promo_code": promo_code
         })
-
-    async with pool.acquire() as conn:
-        order_id = await conn.fetchval("""
-            INSERT INTO store_orders (
-                user_id, product_key, product_name, payment_method,
-                quantity, total_amount
-            )
-            VALUES ($1, $2, $3, 'bank', $4, $5)
-            RETURNING id
-        """, user_id, key, item["name"], quantity, total_amount)
-        await conn.execute("""
-            INSERT INTO store_order_status_history (order_id, status)
-            VALUES ($1, 'new')
-        """, order_id)
 
     return web.json_response({
         "ok": True,
         "method": "bank",
         "order_id": order_id,
+        "subtotal": subtotal,
+        "discount": discount,
         "total": total_amount,
+        "promo_code": promo_code,
         "bank": {
             "name": "АЛЬФА БАНК",
             "card": "XXXX XXXX XXXX XXXX",
@@ -3207,6 +3469,7 @@ async def telegram_webhook(request):
 app = web.Application(client_max_size=12 * 1024 * 1024)
 app.router.add_get("/", health)
 app.router.add_get("/miniapp/data", miniapp_data_api)
+app.router.add_post("/miniapp/promo", miniapp_promo_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
 app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
 app.router.add_get(
