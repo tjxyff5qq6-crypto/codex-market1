@@ -564,31 +564,134 @@ async def admin_promos(callback: CallbackQuery):
     lines = [
         "🎟 ПРОМОКОДЫ DIGITAL AI",
         "━━━━━━━━━━━━━━━━━━",
-        "Создать: /promo_create КОД СКИДКА% ЛИМИТ ДНИ",
-        "Пример: /promo_create START10 10 100 7",
+        "Нажми «Создать промокод» и отправь параметры одним сообщением.",
+        "Формат: КОД СКИДКА% ЛИМИТ ДНИ",
+        "Пример: START10 10 100 7",
         "Дни = 0 — без срока действия.",
-        "Отключить: /promo_disable КОД",
-        "Список: /promo_list",
         ""
     ]
+    promo_buttons = []
     if rows:
         for row in rows:
             expiry = row["expires_at"].strftime("%d.%m.%Y") if row["expires_at"] else "без срока"
-            state = "активен" if row["is_active"] else "выключен"
+            state_label = "активен" if row["is_active"] else "выключен"
             lines.append(
                 f"{row['code']} — {row['discount_percent']}% "
-                f"({row['uses_count']}/{row['max_uses']}) · {state} · {expiry}"
+                f"({row['uses_count']}/{row['max_uses']}) · {state_label} · {expiry}"
             )
+            if row["is_active"]:
+                promo_buttons.append([
+                    InlineKeyboardButton(
+                        text=f"⛔ Отключить {row['code']}",
+                        callback_data=f"admin_promo_off:{row['code']}"
+                    )
+                ])
     else:
         lines.append("Промокодов пока нет.")
+    keyboard = [
+        [InlineKeyboardButton(text="➕ Создать промокод", callback_data="admin_promo_create")],
+        *promo_buttons,
+        [InlineKeyboardButton(text="🔄 Обновить", callback_data="admin_promos")],
+        [InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="admin_home")]
+    ]
     await safe_edit_text(
         callback.message,
         "\n".join(lines),
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔄 Обновить", callback_data="admin_promos")],
-            [InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="admin_home")]
-        ])
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=keyboard)
     )
+
+
+@dp.callback_query(F.data == "admin_promo_create")
+async def admin_promo_create_start(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    await safe_callback_answer(callback)
+    await set_user_state(callback.from_user.id, "admin_promo_create")
+    await callback.message.answer(
+        "➕ СОЗДАНИЕ ПРОМОКОДА\n━━━━━━━━━━━━━━━━━━\n"
+        "Отправь одной строкой: КОД СКИДКА% ЛИМИТ ДНИ\n"
+        "Например: START10 10 100 7\n\n"
+        "Дни = 0 — без срока действия.\n"
+        "Для отмены отправь /cancel_promo."
+    )
+
+
+@dp.callback_query(F.data.startswith("admin_promo_off:"))
+async def admin_promo_disable_button(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    code = callback.data.split(":", 1)[1].strip().upper()
+    async with pool.acquire() as conn:
+        updated = await conn.fetchval("""
+            UPDATE promo_codes SET is_active = FALSE
+            WHERE code = $1 AND is_active = TRUE
+            RETURNING code
+        """, code)
+    await safe_callback_answer(callback, "Промокод отключён." if updated else "Уже отключён.")
+    await admin_promos(callback)
+
+
+@dp.message(Command("cancel_promo"))
+async def admin_promo_cancel(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    state = await get_user_state(message.from_user.id)
+    if state and state["state_key"] == "admin_promo_create":
+        await clear_user_state(message.from_user.id)
+    await message.answer("Создание промокода отменено.")
+
+
+@dp.message(F.text)
+async def admin_promo_create_input(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    state = await get_user_state(message.from_user.id)
+    if not state or state["state_key"] != "admin_promo_create":
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 4:
+        await message.answer("Неверный формат. Отправь: КОД СКИДКА% ЛИМИТ ДНИ\nПример: START10 10 100 7")
+        return
+    code = parts[0].upper()
+    try:
+        percent, limit, days = map(int, parts[1:])
+    except ValueError:
+        await message.answer("Скидка, лимит и дни должны быть числами. Попробуй ещё раз.")
+        return
+    if (
+        not code.isascii()
+        or not code.replace("_", "").replace("-", "").isalnum()
+        or not 3 <= len(code) <= 32
+        or not 1 <= percent <= 90
+        or not 1 <= limit <= 100000
+        or not 0 <= days <= 3650
+    ):
+        await message.answer("Проверь код (3–32 символа), скидку (1–90%), лимит (1–100000) и срок (0–3650 дней).")
+        return
+    async with pool.acquire() as conn:
+        created = await conn.fetchval("""
+            INSERT INTO promo_codes (code, discount_percent, max_uses, expires_at)
+            VALUES (
+                $1, $2, $3,
+                CASE WHEN $4 = 0 THEN NULL ELSE NOW() + ($4 * INTERVAL '1 day') END
+            )
+            ON CONFLICT (code) DO NOTHING
+            RETURNING code
+        """, code, percent, limit, days)
+    await clear_user_state(message.from_user.id)
+    if created:
+        await message.answer(
+            f"✅ Промокод {code} создан.\nСкидка: {percent}%\n"
+            f"Лимит: {limit} использований\n"
+            f"Срок: {'без ограничения' if days == 0 else str(days) + ' дн.'}"
+        )
+    else:
+        await message.answer("Такой промокод уже существует. Используй другое название.")
+    await message.answer("Управление промокодами:", reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎟 Открыть промокоды", callback_data="admin_promos")]
+    ]))
 
 
 @dp.message(Command("promo_create"))
