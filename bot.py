@@ -3907,6 +3907,21 @@ async def miniapp_tokens_import_api(request):
     raw_lines = [line.strip() for line in content.splitlines() if line.strip()]
     if not raw_lines or len(raw_lines) > 100 or any(len(token) > 4096 for token in raw_lines):
         return web.json_response({"ok": False, "error": "invalid_token_file"}, status=400)
+    # Safe dry-run: validate file without storing tokens or fulfilling orders.
+    if request.query.get("dryRun") == "1":
+        fingerprints = [hashlib.sha256(token.encode("utf-8")).hexdigest() for token in raw_lines]
+        async with pool.acquire() as conn:
+            existing = await conn.fetch("SELECT token_fingerprint FROM codex_tokens WHERE token_fingerprint = ANY($1::text[])", fingerprints)
+            existing_set = {row["token_fingerprint"] for row in existing}
+            duplicates = sum(1 for fingerprint in fingerprints if fingerprint in existing_set)
+            available = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status=$1", "available")
+        return web.json_response({
+            "ok": True, "dry_run": True,
+            "new_tokens": len(raw_lines) - duplicates,
+            "duplicates": duplicates,
+            "available": int(available or 0),
+            "retried_orders": 0
+        })
     try:
         cipher = token_cipher()
     except Exception:
