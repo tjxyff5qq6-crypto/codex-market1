@@ -221,7 +221,8 @@ def admin_keyboard():
                 text="🎟 Промокоды",
                 callback_data="admin_promos"
             )
-        ]
+        ],
+        [InlineKeyboardButton(text="📈 Аналитика PRO", callback_data="admin_analytics"), InlineKeyboardButton(text="📦 Остатки", callback_data="admin_inventory")]
     ])
 
 
@@ -2432,6 +2433,97 @@ async def setting_welcome(callback: CallbackQuery):
     await callback.message.answer("Отправь новый текст приветствия текстовым сообщением.")
 
 
+@dp.callback_query(F.data == "admin_analytics")
+async def admin_analytics(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    await safe_callback_answer(callback)
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("""
+            SELECT
+              COALESCE(SUM(total_amount) FILTER (WHERE paid_at >= CURRENT_DATE), 0) AS day,
+              COALESCE(SUM(total_amount) FILTER (WHERE paid_at >= NOW() - INTERVAL '7 days'), 0) AS week,
+              COALESCE(SUM(total_amount) FILTER (WHERE paid_at >= NOW() - INTERVAL '30 days'), 0) AS month,
+              COUNT(*) FILTER (WHERE paid_at IS NOT NULL) AS paid_orders,
+              COUNT(DISTINCT user_id) FILTER (WHERE paid_at IS NOT NULL) AS buyers,
+              COALESCE(AVG(total_amount) FILTER (WHERE paid_at IS NOT NULL), 0) AS average
+            FROM store_orders
+        """)
+    fmt = lambda value: f"{int(value or 0):,}".replace(",", " ")
+    await safe_edit_text(callback.message,
+        "📈 АНАЛИТИКА DIGITAL AI\n━━━━━━━━━━━━━━━━━━\n"
+        f"Сегодня: {fmt(row['day'])} ₽\n"
+        f"7 дней: {fmt(row['week'])} ₽\n"
+        f"30 дней: {fmt(row['month'])} ₽\n"
+        f"Оплаченных заказов: {row['paid_orders']}\n"
+        f"Покупателей: {row['buyers']}\n"
+        f"Средний чек: {fmt(row['average'])} ₽",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔄 Обновить", callback_data="admin_analytics")],
+            [InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="admin_home")]
+        ])
+    )
+
+
+@dp.callback_query(F.data == "admin_inventory")
+async def admin_inventory(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    await safe_callback_answer(callback)
+    async with pool.acquire() as conn:
+        stock = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key='codex'")
+        price = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='codex_price'")
+        enabled = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled'")
+    await safe_edit_text(callback.message,
+        "📦 УПРАВЛЕНИЕ МАГАЗИНОМ\n━━━━━━━━━━━━━━━━━━\n"
+        f"Остаток Codex: {int(stock or 0)} шт.\nЦена: {price or 150} ₽/шт.\n"
+        f"Продажи: {'включены' if str(enabled or 'true').lower() == 'true' else 'приостановлены'}",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✏️ Изменить остаток", callback_data="inventory_set")],
+            [InlineKeyboardButton(text="💰 Изменить цену", callback_data="setting_price")],
+            [InlineKeyboardButton(text="⏯ Вкл./выкл. продажи", callback_data="setting_sales_toggle")],
+            [InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="admin_home")]
+        ])
+    )
+
+
+@dp.callback_query(F.data == "inventory_set")
+async def inventory_set_start(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    await set_user_state(callback.from_user.id, "admin_inventory_set")
+    await safe_callback_answer(callback)
+    await callback.message.answer("Отправь новый остаток Codex (целое число от 0 до 1 000 000).")
+
+
+@dp.callback_query(F.data == "setting_price")
+async def setting_price_start(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    await set_user_state(callback.from_user.id, "admin_setting", "codex_price")
+    await safe_callback_answer(callback)
+    await callback.message.answer("Отправь новую цену за единицу в рублях (1–1 000 000).")
+
+
+@dp.callback_query(F.data == "setting_sales_toggle")
+async def setting_sales_toggle(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    async with pool.acquire() as conn:
+        current = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled'")
+        new_value = "false" if str(current or "true").lower() == "true" else "true"
+        await conn.execute("""
+            INSERT INTO store_settings (setting_key, setting_value) VALUES ('sales_enabled', $1)
+            ON CONFLICT (setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value
+        """, new_value)
+    await safe_callback_answer(callback, "Настройка обновлена.")
+    await admin_inventory(callback)
+
 @dp.callback_query(F.data == "admin_settings")
 async def admin_settings(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
@@ -2874,6 +2966,17 @@ async def handle_text(message: Message):
     
     user_state = await get_user_state(user_id)
 
+    if user_id in ADMIN_IDS and user_state and user_state["state_key"] == "admin_inventory_set":
+        raw = text_value.strip()
+        if not raw.isdigit() or not 0 <= int(raw) <= 1000000:
+            await message.answer("Введи целое число от 0 до 1 000 000.")
+            return
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE product_inventory SET stock=$1, updated_at=NOW() WHERE product_key='codex'", int(raw))
+        await clear_user_state(user_id)
+        await message.answer(f"Остаток Codex обновлён: {int(raw)} шт.")
+        return
+
     if (
         user_id in ADMIN_IDS
         and user_state
@@ -2916,7 +3019,7 @@ async def handle_text(message: Message):
         and user_state["state_key"] == "admin_setting"
     ):
         setting_key = user_state["state_value"]
-        if setting_key not in ("store_name", "welcome_text"):
+        if setting_key not in ("store_name", "welcome_text", "codex_price"):
             await clear_user_state(user_id)
             await message.answer("Настройка не найдена. Открой раздел настроек заново.")
             return
@@ -2925,7 +3028,11 @@ async def handle_text(message: Message):
         if not value:
             await message.answer("Значение не должно быть пустым. Отправь текст ещё раз.")
             return
-        if len(value) > 2000:
+        if setting_key == "codex_price":
+            if not value.isdigit() or not 1 <= int(value) <= 1000000:
+                await message.answer("Цена должна быть целым числом от 1 до 1 000 000.")
+                return
+        elif len(value) > 2000:
             await message.answer("Слишком длинный текст. Максимум 2000 символов.")
             return
 
