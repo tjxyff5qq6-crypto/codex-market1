@@ -646,6 +646,19 @@ async def init_db():
             )
         """)
         await conn.execute("ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS priority BOOLEAN NOT NULL DEFAULT FALSE")
+        await conn.execute("ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()")
+        await conn.execute("ALTER TABLE support_message_links ADD COLUMN IF NOT EXISTS ticket_id BIGINT")
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS support_messages (
+                id BIGSERIAL PRIMARY KEY,
+                ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+                sender_type TEXT NOT NULL CHECK (sender_type IN ('user','admin')),
+                sender_id BIGINT NOT NULL,
+                message TEXT NOT NULL CHECK (char_length(message) BETWEEN 1 AND 3000),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_support_messages_ticket_id ON support_messages(ticket_id, id)")
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS codex_tokens (
                 id BIGSERIAL PRIMARY KEY,
@@ -2713,6 +2726,7 @@ async def admin_backup(callback: CallbackQuery):
         "user_profiles",
         "user_notifications",
         "support_tickets",
+        "support_messages",
         "store_order_status_history",
         "support_message_links",
         "reviews",
@@ -3486,12 +3500,24 @@ async def handle_text(message: Message):
 
         if target_user:
             try:
+                async with pool.acquire() as conn:
+                    ticket_id = await conn.fetchval(
+                        "SELECT ticket_id FROM support_message_links WHERE admin_message_id=$1",
+                        replied_id
+                    )
+                    if ticket_id:
+                        await conn.execute(
+                            "INSERT INTO support_messages (ticket_id, sender_type, sender_id, message) VALUES ($1, 'admin', $2, $3)",
+                            ticket_id, user_id, text_value.strip()
+                        )
+                        await conn.execute("UPDATE support_tickets SET updated_at=NOW() WHERE id=$1", ticket_id)
                 await bot.send_message(
                     target_user,
                     f"💬 Ответ поддержки:\n\n{text_value}"
                 )
-                await message.answer("Ответ отправлен.")
+                await message.answer("Ответ отправлен. Он также появился в чате Mini App.")
             except Exception:
+                logging.exception("Не удалось отправить ответ поддержки")
                 await message.answer("Не удалось отправить сообщение.")
             return
     if user_state and user_state["state_key"] == "review":
@@ -4450,25 +4476,94 @@ async def miniapp_support_api(request):
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
     if not isinstance(message_text, str) or not message_text.strip() or len(message_text.strip()) > 1500:
         return web.json_response({"ok": False, "error": "invalid_message"}, status=400)
+    ticket_id = data.get("ticket_id")
+    if ticket_id is not None:
+        try:
+            ticket_id = int(ticket_id)
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "invalid_ticket_id"}, status=400)
     async with pool.acquire() as conn:
         vip_priority = bool(await conn.fetchval(
             "SELECT EXISTS(SELECT 1 FROM user_profiles WHERE user_id=$1 AND vip_until > NOW())",
             user_id
         ))
-        ticket_id = await conn.fetchval(
-            "INSERT INTO support_tickets (user_id, message, priority) VALUES ($1, $2, $3) RETURNING id",
-            user_id, message_text.strip(), vip_priority
+        if ticket_id is None:
+            ticket_id = await conn.fetchval(
+                "INSERT INTO support_tickets (user_id, message, priority) VALUES ($1, $2, $3) RETURNING id",
+                user_id, message_text.strip(), vip_priority
+            )
+            is_new_ticket = True
+        else:
+            owned_ticket = await conn.fetchrow(
+                "SELECT id, status FROM support_tickets WHERE id=$1 AND user_id=$2",
+                ticket_id, user_id
+            )
+            if not owned_ticket:
+                return web.json_response({"ok": False, "error": "ticket_not_found"}, status=404)
+            if owned_ticket["status"] != "open":
+                return web.json_response({"ok": False, "error": "ticket_closed"}, status=409)
+            is_new_ticket = False
+        await conn.execute(
+            "INSERT INTO support_messages (ticket_id, sender_type, sender_id, message) VALUES ($1, 'user', $2, $3)",
+            ticket_id, user_id, message_text.strip()
         )
-    priority_label = "⭐ VIP-ПРИОРИТЕТ" if vip_priority else "Обычная очередь"
-    await add_user_notification(user_id, "💬 Обращение отправлено", f"Обращение №{ticket_id} передано поддержке. {priority_label}.")
+        await conn.execute("UPDATE support_tickets SET updated_at=NOW() WHERE id=$1", ticket_id)
+        priority = bool(await conn.fetchval("SELECT priority FROM support_tickets WHERE id=$1", ticket_id))
+    priority_label = "⭐ VIP-ПРИОРИТЕТ · " if priority else ""
+    if is_new_ticket:
+        await add_user_notification(user_id, "💬 Обращение отправлено", f"Обращение №{ticket_id} передано поддержке.")
     for admin_id in ADMIN_IDS:
         try:
-            admin_message = await bot.send_message(admin_id, f"{'⭐ VIP-ПРИОРИТЕТ · ' if vip_priority else ''}💬 НОВОЕ ОБРАЩЕНИЕ №{ticket_id}\nПокупатель: {user_id}\n\n{message_text.strip()}\n\nОтветь на это сообщение, чтобы написать покупателю.")
+            admin_message = await bot.send_message(
+                admin_id,
+                f"{priority_label}💬 {'НОВОЕ ОБРАЩЕНИЕ' if is_new_ticket else 'СООБЩЕНИЕ В ОБРАЩЕНИИ'} №{ticket_id}\n"
+                f"Покупатель: {user_id}\n\n{message_text.strip()}\n\n"
+                "Ответь через функцию «Ответить» на это сообщение — ответ появится в чате Mini App."
+            )
             async with pool.acquire() as conn:
-                await conn.execute("INSERT INTO support_message_links (admin_message_id, user_id) VALUES ($1, $2) ON CONFLICT (admin_message_id) DO UPDATE SET user_id=EXCLUDED.user_id", admin_message.message_id, user_id)
+                await conn.execute(
+                    "INSERT INTO support_message_links (admin_message_id, user_id, ticket_id) VALUES ($1, $2, $3) "
+                    "ON CONFLICT (admin_message_id) DO UPDATE SET user_id=EXCLUDED.user_id, ticket_id=EXCLUDED.ticket_id",
+                    admin_message.message_id, user_id, ticket_id
+                )
         except Exception:
-            logging.exception("Не удалось уведомить администратора о тикете поддержки")
-    return web.json_response({"ok": True, "ticket_id": ticket_id})
+            logging.exception("Не удалось уведомить администратора о сообщении поддержки")
+    return web.json_response({"ok": True, "ticket_id": ticket_id, "created": is_new_ticket})
+
+async def miniapp_support_chat_api(request):
+    user_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    try:
+        ticket_id = int(request.query.get("ticket_id", "0"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_ticket_id"}, status=400)
+    async with pool.acquire() as conn:
+        ticket = await conn.fetchrow(
+            "SELECT id, status, priority, message, created_at FROM support_tickets WHERE id=$1 AND user_id=$2",
+            ticket_id, user_id
+        )
+        if not ticket:
+            return web.json_response({"ok": False, "error": "ticket_not_found"}, status=404)
+        rows = await conn.fetch("""
+            SELECT id, sender_type, message, created_at
+            FROM support_messages WHERE ticket_id=$1 ORDER BY id ASC LIMIT 200
+        """, ticket_id)
+    messages = [{
+        "id": row["id"], "sender": row["sender_type"],
+        "message": row["message"],
+        "created_at": row["created_at"].isoformat() if row["created_at"] else None
+    } for row in rows]
+    if not messages and ticket["message"]:
+        messages.append({
+            "id": 0, "sender": "user", "message": ticket["message"],
+            "created_at": ticket["created_at"].isoformat() if ticket["created_at"] else None
+        })
+    return web.json_response({
+        "ok": True, "ticket_id": ticket_id, "status": ticket["status"],
+        "priority": bool(ticket["priority"]), "messages": messages
+    })
+
 
 async def miniapp_receipt_api(request):
     try:
@@ -4639,6 +4734,7 @@ app.router.add_post("/miniapp/promo", miniapp_promo_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
 app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
 app.router.add_post("/miniapp/support", miniapp_support_api)
+app.router.add_get("/miniapp/support/chat", miniapp_support_chat_api)
 app.router.add_post("/miniapp/tokens/import", miniapp_tokens_import_api)
 app.router.add_post("/miniapp/admin/balance-credit", miniapp_admin_balance_credit_api)
 app.router.add_post("/miniapp/cases/open", miniapp_cases_open_api)
