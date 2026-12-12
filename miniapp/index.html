@@ -122,6 +122,12 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <section id="perks" class="hidden">
 <h1>Бонусы и VIP</h1><p class="sub">Твой статус, приглашения и уведомления.</p>
 <div class="card">
+<div class="eyebrow">⭐ VIP-СТАТУС</div><div class="price" id="vipPerksStatus">Не активен</div>
+<div class="note" id="vipPerksUntil">VIP открывает приоритетную очередь поддержки на срок действия статуса.</div>
+<div class="section">VIP-привилегии</div>
+<div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>🎁 Доступ к специальным VIP-предложениям — новые акции будут отмечаться здесь.</div>
+</div>
+<div class="card">
 <div class="eyebrow">VIP-УРОВЕНЬ</div><div class="price" id="vipTier">Bronze</div>
 <div class="note" id="vipSpend">Оплачено: —</div>
 <div class="section">Твоя реферальная ссылка</div><div class="order-meta" id="refLink">Загрузка…</div>
@@ -221,7 +227,7 @@ async function loadData(){
     if(data.loyalty){$("#vipTier").textContent=data.loyalty.tier;$("#vipSpend").textContent="Оплачено: "+money(data.loyalty.paid_total);}
     if(data.referral){$("#refLink").textContent=data.referral.link;$("#refStats").textContent="Приглашено: "+data.referral.count+" · Бонусов начислено: "+data.referral.rewarded+" · Бонус за первую завершённую покупку: "+money(data.referral.reward);}
     const notificationList=$("#notificationsList");notificationList.textContent=data.notifications?.length?data.notifications.map(n=>n.title+": "+n.body).join("\n"):"Пока уведомлений нет.";
-    const supportList=$("#supportList");supportList.textContent=data.support_tickets?.length?data.support_tickets.map(t=>"№"+t.id+" · "+(t.status==="open"?"Открыто":"Закрыто")+" · "+t.message).join("\n"):"Обращений пока нет.";
+    const supportList=$("#supportList");supportList.textContent=data.support_tickets?.length?data.support_tickets.map(t=>(t.priority?"⭐ VIP-ПРИОРИТЕТ · ":"")+"№"+t.id+" · "+(t.status==="open"?"Открыто":"Закрыто")+" · "+t.message).join("\n"):"Обращений пока нет.";
     if(data.product){document.querySelector(".price").textContent=money(data.product.price);const stockText="Доступно: "+data.product.stock+" шт.";const note=document.querySelector("#shop .note");if(note)note.textContent=data.product.sales_enabled?stockText+" · Оплата с баланса или банковским переводом.":"Продажи временно приостановлены.";}
 
     if(data.cases){
@@ -229,7 +235,9 @@ async function loadData(){
       $("#openDailyCase").textContent=data.cases.daily_available?"Открыть бесплатно":"Уже открыто сегодня";
       $("#openPaidCase").disabled=!data.cases.paid_available||data.cases.premium_claimed;
       $("#openPaidCase").textContent=data.cases.premium_claimed?"PREMIUM уже получен":(data.cases.paid_available?"Получить PREMIUM за 300 ₽":(data.cases.paid_case_enabled?"Временно нет товара":"PREMIUM пока отключён"));
-      $("#vipStatus").textContent=data.vip_until?"VIP активен до "+new Date(data.vip_until).toLocaleString("ru-RU"):"VIP пока не активен.";
+      $("#vipStatus").textContent=data.vip_until?"⭐ VIP активен до "+new Date(data.vip_until).toLocaleString("ru-RU")+" · приоритетная поддержка включена":"VIP пока не активен.";
+      $("#vipPerksStatus").textContent=data.vip_until?"⭐ VIP АКТИВЕН":"VIP не активен";
+      $("#vipPerksUntil").textContent=data.vip_until?"Действует до "+new Date(data.vip_until).toLocaleString("ru-RU")+". Обращения автоматически получают VIP-приоритет.":"VIP откроет приоритетную очередь поддержки на срок действия статуса.";
       $("#adminPaidCaseControl").classList.toggle("hidden",!data.is_admin);
       $("#togglePaidCase").textContent=data.cases.paid_case_enabled?"Отключить платный кейс":"Включить платный кейс";
       $("#togglePaidCase").dataset.enabled=data.cases.paid_case_enabled?"true":"false";
