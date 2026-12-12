@@ -27,6 +27,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 @keyframes casePulse{0%{transform:scale(1);filter:brightness(1)}35%{transform:scale(1.035);filter:brightness(1.8)}70%{transform:scale(.985);filter:brightness(1.25)}100%{transform:scale(1);filter:brightness(1)}}
 .case-opening .product-art{animation:casePulse .75s ease-in-out}
 
+.chat-message{max-width:88%;padding:10px 12px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;font-size:14px}.chat-message.user{align-self:flex-end;background:#49316f;border:1px solid #7450a5}.chat-message.admin{align-self:flex-start;background:#202033;border:1px solid #39364f}.chat-meta{font-size:10px;color:#c0bad0;margin-top:5px}.chat-empty{color:var(--muted);text-align:center;padding:25px 8px;font-size:13px}
 </style>
 </head>
 <body>
@@ -165,11 +166,16 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="card"><div class="section">История кейсов</div><div id="caseHistory" class="order-meta">Загрузка…</div></div>
 </section>
 <section id="support" class="hidden">
-<h1>Поддержка PRO</h1><p class="sub">Отправь вопрос администраторам прямо из Mini App.</p>
+<h1>Поддержка PRO</h1><p class="sub">Напиши нам прямо здесь. Ответы поддержки появятся в этом чате.</p>
 <div class="card">
-<textarea id="supportMessage" maxlength="1500" placeholder="Опиши свой вопрос..." style="width:100%;min-height:110px;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text)"></textarea>
-<button class="cta" id="sendSupport">Отправить обращение</button><div id="supportResult" class="note"></div>
-<div class="section">Мои обращения</div><div id="supportList" class="order-meta">Загрузка…</div>
+<div class="section">Мои обращения</div>
+<select id="supportTicketSelect" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:8px 0 12px"><option value="">Новое обращение</option></select>
+<div id="supportChatStatus" class="note">Выбери обращение или начни новый диалог.</div>
+<div id="supportChatMessages" style="height:330px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding:10px 2px;margin:8px 0 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)">
+<div class="empty">Здесь появится переписка.</div>
+</div>
+<textarea id="supportMessage" maxlength="3000" placeholder="Напиши сообщение..." style="width:100%;min-height:85px;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text)"></textarea>
+<button class="cta" id="sendSupport">Отправить сообщение</button><div id="supportResult" class="note"></div>
 </div>
 </section>
 </main>
@@ -188,9 +194,13 @@ tg?.ready();tg?.expand();
 const $=s=>document.querySelector(s);
 let quantity=5,method="balance",balance=0,currentOrder=null,promoCode="",promoDiscount=0,promoValidated=false,unitPrice=150,storeOpen=true,availableStock=10000;
 let checkoutIdempotencyKey=null;
+let activeSupportTicket=null;
+let activePage="shop";
+let lastSupportMessageId=0;
 function makeIdempotencyKey(){return window.crypto?.randomUUID?window.crypto.randomUUID():(Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));}
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
+  activePage=page;
   ["shop","checkout","payment","orders","profile","perks","cases","support"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
   if(page==="orders"||page==="profile"||page==="perks"||page==="cases"||page==="support")loadData();
@@ -227,7 +237,17 @@ async function loadData(){
     if(data.loyalty){$("#vipTier").textContent=data.loyalty.tier;$("#vipSpend").textContent="Оплачено: "+money(data.loyalty.paid_total);}
     if(data.referral){$("#refLink").textContent=data.referral.link;$("#refStats").textContent="Приглашено: "+data.referral.count+" · Бонусов начислено: "+data.referral.rewarded+" · Бонус за первую завершённую покупку: "+money(data.referral.reward);}
     const notificationList=$("#notificationsList");notificationList.textContent=data.notifications?.length?data.notifications.map(n=>n.title+": "+n.body).join("\n"):"Пока уведомлений нет.";
-    const supportList=$("#supportList");supportList.textContent=data.support_tickets?.length?data.support_tickets.map(t=>(t.priority?"⭐ VIP-ПРИОРИТЕТ · ":"")+"№"+t.id+" · "+(t.status==="open"?"Открыто":"Закрыто")+" · "+t.message).join("\n"):"Обращений пока нет.";
+    const supportTickets=data.support_tickets||[];
+    const ticketSelect=$("#supportTicketSelect");
+    if(ticketSelect){
+      const previous=activeSupportTicket;
+      ticketSelect.innerHTML='<option value="">Новое обращение</option>'+supportTickets.map(t=>'<option value="'+Number(t.id)+'">№'+Number(t.id)+' · '+(t.status==="open"?"Открыто":"Закрыто")+(t.priority?" · VIP":"")+'</option>').join("");
+      if(previous&&supportTickets.some(t=>Number(t.id)===Number(previous)))ticketSelect.value=String(previous);
+      else if(supportTickets.length){activeSupportTicket=Number(supportTickets[0].id);ticketSelect.value=String(activeSupportTicket);}
+      else {activeSupportTicket=null;ticketSelect.value="";}
+      if(activePage==="support"&&activeSupportTicket)await loadSupportChat();
+      else if(!activeSupportTicket)$("#supportChatMessages").innerHTML='<div class="chat-empty">Начни новый диалог с поддержкой.</div>';
+    }
     if(data.product){document.querySelector(".price").textContent=money(data.product.price);const stockText="Доступно: "+data.product.stock+" шт.";const note=document.querySelector("#shop .note");if(note)note.textContent=data.product.sales_enabled?stockText+" · Оплата с баланса или банковским переводом.":"Продажи временно приостановлены.";}
 
     if(data.cases){
@@ -419,7 +439,52 @@ $("#openPaidCase").addEventListener("click",async()=>{
   }catch(e){const msg=e.message==="insufficient_balance"?"Для PREMIUM нужно 300 ₽ на балансе.":e.message==="case_out_of_stock"?"Сейчас нет доступных единиц Codex.":e.message==="premium_already_purchased"?"DIGITAL AI PREMIUM уже был получен на этом аккаунте.":"Не удалось оформить PREMIUM: "+e.message;result.textContent=msg;result.className="note error";await loadData();}
   finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
 });
-$("#sendSupport").addEventListener("click",async()=>{const message=$("#supportMessage").value.trim();if(!message){$("#supportResult").textContent="Сначала напиши сообщение.";return;}const btn=$("#sendSupport");btn.disabled=true;try{const result=await api("/miniapp/support",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,message})});$("#supportMessage").value="";$("#supportResult").textContent="Обращение №"+result.ticket_id+" отправлено.";await loadData();}catch(e){$("#supportResult").textContent="Не удалось отправить обращение. Попробуй позже.";}finally{btn.disabled=false;}});
+async function loadSupportChat(){
+  if(!activeSupportTicket)return;
+  try{
+    const data=await api("/miniapp/support/chat?ticket_id="+encodeURIComponent(activeSupportTicket));
+    const area=$("#supportChatMessages");
+    const oldScroll=area.scrollTop, nearBottom=area.scrollHeight-area.clientHeight-oldScroll<70;
+    area.innerHTML="";
+    if(!data.messages?.length)area.innerHTML='<div class="chat-empty">Пока сообщений нет. Напиши первое сообщение.</div>';
+    for(const msg of (data.messages||[])){
+      const bubble=document.createElement("div");
+      bubble.className="chat-message "+(msg.sender==="admin"?"admin":"user");
+      const body=document.createElement("div");body.textContent=msg.message;
+      const meta=document.createElement("div");meta.className="chat-meta";
+      meta.textContent=(msg.sender==="admin"?"Поддержка":"Вы")+" · "+(msg.created_at?new Date(msg.created_at).toLocaleString("ru-RU"):"");
+      bubble.append(body,meta);area.appendChild(bubble);
+    }
+    $("#supportChatStatus").textContent="Обращение №"+data.ticket_id+" · "+(data.status==="open"?"Открыто":"Закрыто")+(data.priority?" · ⭐ VIP-приоритет":"");
+    $("#supportMessage").disabled=data.status!=="open";
+    $("#sendSupport").disabled=data.status!=="open";
+    if(nearBottom)area.scrollTop=area.scrollHeight;
+  }catch(e){$("#supportChatStatus").textContent="Не удалось загрузить переписку: "+e.message;}
+}
+$("#supportTicketSelect").addEventListener("change",async()=>{
+  activeSupportTicket=$("#supportTicketSelect").value?Number($("#supportTicketSelect").value):null;
+  if(activeSupportTicket)await loadSupportChat();
+  else{
+    $("#supportChatMessages").innerHTML='<div class="chat-empty">Начни новый диалог с поддержкой.</div>';
+    $("#supportChatStatus").textContent="Новое обращение";
+    $("#supportMessage").disabled=false;$("#sendSupport").disabled=false;
+  }
+});
+$("#sendSupport").addEventListener("click",async()=>{
+  const message=$("#supportMessage").value.trim();
+  if(!message){$("#supportResult").textContent="Сначала напиши сообщение.";return;}
+  const btn=$("#sendSupport");btn.disabled=true;
+  try{
+    const payload={initData:tg.initData,message};
+    if(activeSupportTicket)payload.ticket_id=activeSupportTicket;
+    const result=await api("/miniapp/support",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    $("#supportMessage").value="";activeSupportTicket=Number(result.ticket_id);
+    $("#supportResult").textContent="Сообщение отправлено.";
+    await loadData();await loadSupportChat();
+  }catch(e){$("#supportResult").textContent=e.message==="ticket_closed"?"Это обращение закрыто. Создай новое.":"Не удалось отправить сообщение: "+e.message;}
+  finally{btn.disabled=false;}
+});
+setInterval(()=>{if(activePage==="support"&&activeSupportTicket)loadSupportChat();},5000);
 
 loadData();
 </script>
