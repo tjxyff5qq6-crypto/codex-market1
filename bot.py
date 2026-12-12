@@ -41,6 +41,17 @@ dp = Dispatcher()
 pool = None
 
 
+async def safe_callback_answer(callback: CallbackQuery, *args, **kwargs):
+    """Answer a callback without crashing the webhook if Telegram has expired it."""
+    try:
+        await callback.answer(*args, **kwargs)
+    except TelegramBadRequest as exc:
+        if "query is too old" in str(exc).lower() or "query id is invalid" in str(exc).lower():
+            logging.warning("Expired callback query ignored: %s", exc)
+            return
+        raise
+
+
 
 
 PRODUCTS = {
@@ -503,7 +514,7 @@ async def admin(message: Message):
 
 @dp.callback_query(F.data == "home")
 async def home(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
     await clear_user_state(callback.from_user.id)
 
     await callback.message.edit_text(
@@ -515,7 +526,7 @@ async def home(callback: CallbackQuery):
 @dp.callback_query(F.data == "catalog")
 async def catalog(callback: CallbackQuery):
     try:
-        await callback.answer()
+        await safe_callback_answer(callback, )
     except TelegramBadRequest as error:
         logging.warning("Не удалось ответить на callback каталога: %s", error)
 
@@ -530,7 +541,7 @@ async def catalog(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("product:"))
 async def product(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     key = callback.data.split(":", 1)[1]
 
@@ -600,7 +611,7 @@ async def product(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("quantity:"))
 async def select_quantity(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     try:
         _, key, quantity_str = callback.data.split(":")
@@ -662,7 +673,7 @@ async def select_quantity(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("order:"))
 async def create_order(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     key = callback.data.split(":", 1)[1]
 
@@ -699,7 +710,7 @@ async def create_order(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("bank:"))
 async def bank_payment(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     try:
         _, key, quantity_str = callback.data.split(":")
@@ -765,7 +776,7 @@ async def bank_payment(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("balance_pay:"))
 async def balance_pay(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     try:
         _, key, quantity_str = callback.data.split(":")
@@ -1089,7 +1100,7 @@ async def successful_payment(message: Message):
 
 @dp.callback_query(F.data == "profile")
 async def profile(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     user_id = callback.from_user.id
 
@@ -1140,7 +1151,7 @@ async def profile(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "balance_history")
 async def balance_history(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     user_id = callback.from_user.id
 
@@ -1194,7 +1205,7 @@ async def balance_history(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "balance_topup")
 async def balance_topup(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     keyboard = [
         [
@@ -1243,7 +1254,7 @@ async def balance_topup(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("topup_amount:"))
 async def process_topup_amount(callback: CallbackQuery):
     try:
-        await callback.answer()
+        await safe_callback_answer(callback, )
     except Exception:
         logging.exception("Не удалось ответить на нажатие суммы")
 
@@ -1306,7 +1317,7 @@ async def process_topup_amount(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("topup_approve:"))
 async def topup_approve(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     if callback.from_user.id not in ADMIN_IDS:
         return
@@ -1371,7 +1382,7 @@ async def topup_approve(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("topup_reject:"))
 async def topup_reject(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     if callback.from_user.id not in ADMIN_IDS:
         return
@@ -1414,7 +1425,7 @@ async def topup_reject(callback: CallbackQuery):
 @dp.callback_query(F.data == "orders")
 async def orders(callback: CallbackQuery):
     try:
-        await callback.answer()
+        await safe_callback_answer(callback, )
     except TelegramBadRequest as error:
         logging.warning("Не удалось ответить на callback: %s", error)
 
@@ -1482,10 +1493,10 @@ async def orders(callback: CallbackQuery):
 @dp.callback_query(F.data == "admin_reviews")
 async def admin_reviews(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.")
+        await safe_callback_answer(callback, "Нет доступа.")
         return
 
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
@@ -1538,10 +1549,10 @@ async def admin_reviews(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("review_approve:"))
 async def review_approve(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.")
+        await safe_callback_answer(callback, "Нет доступа.")
         return
 
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     review_id = int(callback.data.split(":")[1])
 
@@ -1565,10 +1576,10 @@ async def review_approve(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("review_reject:"))
 async def review_reject(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.")
+        await safe_callback_answer(callback, "Нет доступа.")
         return
 
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     review_id = int(callback.data.split(":")[1])
 
@@ -1590,7 +1601,7 @@ async def review_reject(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("review:"))
 async def review_start(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     order_id = int(callback.data.split(":")[1])
 
@@ -1636,7 +1647,7 @@ async def review_start(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("review_rate:"))
 async def review_rate(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     _, order_id, rating = callback.data.split(":")
     order_id = int(order_id)
@@ -1682,7 +1693,7 @@ async def review_rate(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "public_reviews")
 async def public_reviews(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
@@ -1712,7 +1723,7 @@ async def public_reviews(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "support")
 async def support(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
     await set_user_state(callback.from_user.id, "support")
 
     await callback.message.edit_text(
@@ -1735,7 +1746,7 @@ async def support(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "support_end")
 async def support_end(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
     await clear_user_state(callback.from_user.id)
 
     await callback.message.edit_text(
@@ -1746,7 +1757,7 @@ async def support_end(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "help")
 async def help_menu(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     await callback.message.edit_text(
         "ℹ️ Помощь\n\n"
@@ -1777,9 +1788,9 @@ async def render_admin_orders(message, rows, title, back_data="admin_home"):
 @dp.callback_query(F.data == "admin_orders")
 async def admin_orders(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
-    await callback.answer()
+    await safe_callback_answer(callback, )
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
             SELECT id, user_id, product_name, status, quantity, total_amount
@@ -1796,9 +1807,9 @@ async def admin_orders(callback: CallbackQuery):
 @dp.callback_query(F.data == "admin_search")
 async def admin_search_start(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
-    await callback.answer()
+    await safe_callback_answer(callback, )
     await set_user_state(callback.from_user.id, "admin_order_search")
     await callback.message.answer(
         "🔎 Отправь номер заказа (только цифры).\n"
@@ -1822,9 +1833,9 @@ async def admin_search_cancel(message: Message):
 @dp.callback_query(F.data == "admin_filter")
 async def admin_filter_menu(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
-    await callback.answer()
+    await safe_callback_answer(callback, )
     keyboard = [
         [InlineKeyboardButton(text=label, callback_data=f"admin_filter:{key}")]
         for key, label in STATUSES.items()
@@ -1839,13 +1850,13 @@ async def admin_filter_menu(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("admin_filter:"))
 async def admin_filter_status(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
     status = callback.data.split(":", 1)[1]
     if status not in STATUSES:
-        await callback.answer("Неизвестный статус.", show_alert=True)
+        await safe_callback_answer(callback, "Неизвестный статус.", show_alert=True)
         return
-    await callback.answer()
+    await safe_callback_answer(callback, )
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
             SELECT id, user_id, product_name, status, quantity, total_amount
@@ -1869,9 +1880,9 @@ async def admin_filter_status(callback: CallbackQuery):
 @dp.callback_query(F.data == "admin_new_orders")
 async def admin_new_orders(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
-    await callback.answer()
+    await safe_callback_answer(callback, )
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
             SELECT id, user_id, product_name, status, quantity, total_amount
@@ -1887,9 +1898,9 @@ async def admin_new_orders(callback: CallbackQuery):
 @dp.callback_query(F.data == "admin_other_orders")
 async def admin_other_orders(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
-    await callback.answer()
+    await safe_callback_answer(callback, )
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
             SELECT id, user_id, product_name, status, quantity, total_amount
@@ -1905,7 +1916,7 @@ async def admin_other_orders(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "admin_home")
 async def admin_home(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     if callback.from_user.id not in ADMIN_IDS:
         return
@@ -1920,10 +1931,10 @@ async def admin_home(callback: CallbackQuery):
 @dp.callback_query(F.data == "admin_refresh")
 async def admin_refresh(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
 
-    await callback.answer("Статистика обновлена.")
+    await safe_callback_answer(callback, "Статистика обновлена.")
     dashboard = await admin_dashboard_text()
     await callback.message.edit_text(
         dashboard,
@@ -1933,7 +1944,7 @@ async def admin_refresh(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "admin_stats")
 async def admin_stats(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     if callback.from_user.id not in ADMIN_IDS:
         return
@@ -1960,11 +1971,11 @@ async def admin_stats(callback: CallbackQuery):
 @dp.callback_query(F.data == "admin_receipts")
 async def admin_receipts(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
 
     # Сразу закрываем индикатор загрузки Telegram, затем выполняем запрос.
-    await callback.answer("Загружаю чеки...")
+    await safe_callback_answer(callback, "Загружаю чеки...")
     logging.info(
         "Admin receipts opened by admin_id=%s",
         callback.from_user.id
@@ -2014,9 +2025,9 @@ async def admin_receipts(callback: CallbackQuery):
 @dp.callback_query(F.data == "admin_finance")
 async def admin_finance(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
-    await callback.answer()
+    await safe_callback_answer(callback, )
     async with pool.acquire() as conn:
         total_paid = await conn.fetchval("""
             SELECT COALESCE(SUM(total_amount), 0)
@@ -2069,10 +2080,10 @@ async def admin_finance(callback: CallbackQuery):
 @dp.callback_query(F.data == "admin_backup")
 async def admin_backup(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
 
-    await callback.answer("Создаю резервную копию...")
+    await safe_callback_answer(callback, "Создаю резервную копию...")
     table_names = [
         "store_orders",
         "store_settings",
@@ -2109,32 +2120,32 @@ async def admin_backup(callback: CallbackQuery):
 @dp.callback_query(F.data == "setting_name")
 async def setting_name(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
 
     await set_user_state(callback.from_user.id, "admin_setting", "store_name")
-    await callback.answer()
+    await safe_callback_answer(callback, )
     await callback.message.answer("Отправь новое название магазина текстовым сообщением.")
 
 
 @dp.callback_query(F.data == "setting_welcome")
 async def setting_welcome(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.", show_alert=True)
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
         return
 
     await set_user_state(callback.from_user.id, "admin_setting", "welcome_text")
-    await callback.answer()
+    await safe_callback_answer(callback, )
     await callback.message.answer("Отправь новый текст приветствия текстовым сообщением.")
 
 
 @dp.callback_query(F.data == "admin_settings")
 async def admin_settings(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.")
+        await safe_callback_answer(callback, "Нет доступа.")
         return
 
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
@@ -2176,10 +2187,10 @@ async def admin_settings(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("receipt_approve:"))
 async def receipt_approve(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.")
+        await safe_callback_answer(callback, "Нет доступа.")
         return
 
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     try:
         order_id = int(callback.data.split(":")[1])
@@ -2229,10 +2240,10 @@ async def receipt_approve(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("receipt_reject:"))
 async def receipt_reject(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.")
+        await safe_callback_answer(callback, "Нет доступа.")
         return
 
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     try:
         order_id = int(callback.data.split(":")[1])
@@ -2277,7 +2288,7 @@ async def receipt_reject(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("admin_order:"))
 async def admin_order(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     if callback.from_user.id not in ADMIN_IDS:
         return
@@ -2367,10 +2378,10 @@ async def admin_order(callback: CallbackQuery):
 @dp.callback_query(F.data.startswith("status:"))
 async def change_status(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
-        await callback.answer("Нет доступа.")
+        await safe_callback_answer(callback, "Нет доступа.")
         return
 
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     try:
         _, order_id_str, new_status = callback.data.split(":")
@@ -2426,7 +2437,7 @@ async def change_status(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("deliver:"))
 async def deliver_start(callback: CallbackQuery):
-    await callback.answer()
+    await safe_callback_answer(callback, )
 
     if callback.from_user.id not in ADMIN_IDS:
         return
