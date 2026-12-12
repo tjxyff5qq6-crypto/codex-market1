@@ -3502,7 +3502,6 @@ async def miniapp_order_api(request):
             stock = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key=$1 FOR UPDATE", key)
             if stock is None or int(stock) < quantity:
                 return web.json_response({"ok": False, "error": "out_of_stock", "stock": int(stock or 0)}, status=409)
-            await conn.execute("UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1", key, quantity)
             if promo_code:
                 promo = await conn.fetchrow("""
                     UPDATE promo_codes
@@ -3586,6 +3585,7 @@ async def miniapp_order_api(request):
                     RETURNING id
                 """, user_id, key, item["name"], quantity, subtotal, discount, promo_code, total_amount)
 
+            await conn.execute("UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1", key, quantity)
             if promo_code:
                 await conn.execute("""
                     INSERT INTO promo_redemptions (promo_code, user_id, order_id)
