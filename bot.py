@@ -203,6 +203,16 @@ async def init_db():
 
         await conn.execute("""
             ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS quantity INTEGER NOT NULL DEFAULT 1
+        """)
+
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS total_amount BIGINT NOT NULL DEFAULT 0
+        """)
+
+        await conn.execute("""
+            ALTER TABLE store_orders
             ADD COLUMN IF NOT EXISTS payment_charge_id TEXT
         """)
 
@@ -231,6 +241,23 @@ async def init_db():
         await conn.execute("""
             ALTER TABLE store_orders
             ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS store_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS store_order_status_history (
+                id BIGSERIAL PRIMARY KEY,
+                order_id BIGINT NOT NULL
+                    REFERENCES store_orders(id) ON DELETE CASCADE,
+                status TEXT NOT NULL,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
         """)
 
         await conn.execute("""
@@ -620,7 +647,7 @@ async def balance_pay(callback: CallbackQuery):
     min_quantity = int(item["min_quantity"])
     price = int(item["rub_price"])
 
-    if quantity not in (5, 10, 15, 20) or price <= 0:
+    if quantity not in (5, 10, 15, 20) or quantity < min_quantity or price <= 0:
         await callback.message.answer(
             "❌ Некорректное количество или стоимость товара."
         )
@@ -671,6 +698,14 @@ async def balance_pay(callback: CallbackQuery):
                     quantity,
                     amount
                 )
+
+                await conn.execute("""
+                    INSERT INTO balance_transactions (
+                        user_id, amount, transaction_type, status,
+                        description, completed_at
+                    )
+                    VALUES ($1, $2, 'purchase', 'completed', $3, NOW())
+                """, user_id, amount, f"Покупка заказа №{order_id}")
 
     if new_balance is None:
         balance = await get_user_balance(user_id)
