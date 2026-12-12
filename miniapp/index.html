@@ -137,7 +137,15 @@ async function loadData(){
       el.append(meta);
       if(order.needs_receipt){
         const btn=document.createElement("button");btn.className="secondary";btn.textContent="Загрузить чек";
-        btn.addEventListener("click",()=>{currentOrder=order.id;show("payment");$("#bankOrder").textContent="#"+order.id;$("#bankTotal").textContent=money(order.total);});
+        btn.addEventListener("click",async()=>{
+          currentOrder=order.id;
+          try{
+            const data=await api("/miniapp/data");
+            $("#bankName").textContent=data.bank.name;$("#bankCard").textContent=data.bank.card;$("#bankRecipient").textContent=data.bank.recipient;
+          }catch(e){}
+          $("#bankOrder").textContent="#"+order.id;$("#bankTotal").textContent=money(order.total);
+          $("#receiptMessage").textContent="";$("#receiptMessage").className="note";show("payment");
+        });
         el.append(btn);
       }
       list.append(el);
