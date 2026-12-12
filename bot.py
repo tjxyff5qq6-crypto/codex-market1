@@ -228,6 +228,7 @@ async def admin_dashboard_text():
         """)
 
     revenue_text = f"{revenue:,.0f}".replace(",", " ")
+    today_revenue_text = f"{int(today_revenue or 0):,}".replace(",", " ")
 
     return (
         "🚀 DIGITAL AI | АДМИН-ПАНЕЛЬ\n"
@@ -239,7 +240,7 @@ async def admin_dashboard_text():
         f"📦 Всего заказов: {total_orders}\n"
         f"💰 Получено оплат: {revenue_text} ₽\n"
         f"🧾 Чеки ожидают проверки: {pending_receipts}\n"
-        f"📅 Выручка сегодня: {int(today_revenue or 0):,}".replace(",", " ") + " ₽\n"
+        f"📅 Выручка сегодня: {today_revenue_text} ₽\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "Выберите нужный раздел:"
     )
@@ -2295,6 +2296,22 @@ async def admin_order(callback: CallbackQuery):
             callback_data="admin_orders"
         )]
     ])
+
+    if (
+        row["payment_method"] == "bank"
+        and row["status"] == "new"
+        and row["receipt_file_id"]
+    ):
+        keyboard.inline_keyboard.insert(0, [
+            InlineKeyboardButton(
+                text="✅ Подтвердить чек",
+                callback_data=f"receipt_approve:{order_id}"
+            ),
+            InlineKeyboardButton(
+                text="❌ Отклонить чек",
+                callback_data=f"receipt_reject:{order_id}"
+            )
+        ])
 
     await callback.message.edit_text(
         f"📦 Заказ №{order_id}\n"
