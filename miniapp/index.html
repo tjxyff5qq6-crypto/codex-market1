@@ -148,6 +148,13 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <button class="cta" id="openPaidCase">Получить 1 Codex за 150 ₽</button>
 <div id="paidCaseResult" class="note"></div>
 </div>
+<div id="adminPaidCaseControl" class="card hidden">
+<div class="eyebrow">ADMIN · НАСТРОЙКИ КЕЙСОВ</div>
+<div class="section">Управление платным кейсом</div>
+<p class="note">Включай платный кейс только после загрузки настоящих рабочих токенов Codex. Не включай его, если на складе остались тестовые строки.</p>
+<button class="secondary" id="togglePaidCase">Загрузка…</button>
+<div id="paidCaseAdminResult" class="note"></div>
+</div>
 <div class="card"><div class="section">История кейсов</div><div id="caseHistory" class="order-meta">Загрузка…</div></div>
 </section>
 <section id="support" class="hidden">
@@ -220,7 +227,10 @@ async function loadData(){
       $("#openDailyCase").disabled=!data.cases.daily_available;
       $("#openDailyCase").textContent=data.cases.daily_available?"Открыть бесплатно":"Уже открыто сегодня";
       $("#openPaidCase").disabled=!data.cases.paid_available;
-      $("#openPaidCase").textContent=data.cases.paid_available?"Получить 1 Codex за 150 ₽":"Временно нет товара";
+      $("#openPaidCase").textContent=data.cases.paid_available?"Получить 1 Codex за 150 ₽":(data.cases.paid_case_enabled?"Временно нет товара":"Платный кейс пока отключён");
+      $("#adminPaidCaseControl").classList.toggle("hidden",!data.is_admin);
+      $("#togglePaidCase").textContent=data.cases.paid_case_enabled?"Отключить платный кейс":"Включить платный кейс";
+      $("#togglePaidCase").dataset.enabled=data.cases.paid_case_enabled?"true":"false";
       const history=$("#caseHistory");history.replaceChildren();
       if(!data.cases.history?.length){history.textContent="Открытий пока нет.";}
       else data.cases.history.forEach(item=>{const line=document.createElement("div");line.className="order";line.textContent=(item.type==="daily"?"Бесплатный кейс":"Платный кейс")+" · "+item.reward+(item.order_id?" · заказ №"+item.order_id:"");history.append(line);});
@@ -372,6 +382,18 @@ $("#refreshOrders").addEventListener("click",loadData);
 $("#profileOrders").addEventListener("click",()=>show("orders"));
 document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
 $("#copyRef").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("#refLink").textContent);$("#copyRef").textContent="Ссылка скопирована";}catch(e){alert("Не удалось скопировать автоматически. Выдели ссылку и скопируй её.");}});
+$("#togglePaidCase").addEventListener("click",async()=>{
+  const btn=$("#togglePaidCase"),result=$("#paidCaseAdminResult");
+  const enable=btn.dataset.enabled!=="true";
+  if(enable&&!confirm("Убедись, что в склад загружены настоящие рабочие токены Codex, а не тестовые строки. Включить платный кейс?"))return;
+  btn.disabled=true;result.textContent="Сохраняем настройку…";
+  try{
+    const data=await api("/miniapp/admin/cases/paid-toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,enabled:enable})});
+    result.textContent=data.enabled?"Платный кейс включён. Доступно токенов: "+data.stock+".":"Платный кейс отключён.";
+    result.className="note success";await loadData();
+  }catch(e){result.textContent=e.message==="case_out_of_stock"?"На складе нет доступных токенов.":"Не удалось изменить настройку: "+e.message;result.className="note error";}
+  finally{btn.disabled=false;}
+});
 $("#openDailyCase").addEventListener("click",async()=>{
   const btn=$("#openDailyCase"),result=$("#dailyCaseResult");btn.disabled=true;btn.closest(".card").classList.add("case-opening");result.textContent="Открываем кейс…";
   try{const data=await api("/miniapp/cases/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,case_type:"daily"})});
