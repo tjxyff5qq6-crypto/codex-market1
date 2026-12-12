@@ -116,6 +116,12 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <h1>Личный кабинет</h1><p class="sub">Информация о твоём аккаунте DIGITAL AI.</p>
 <div class="card">
 <div class="eyebrow">ТЕКУЩИЙ БАЛАНС</div><div class="price" id="profileBalance">— ₽</div>
+<div id="profileVipCard" style="margin:16px 0 5px;padding:14px;border:1px solid #6846a0;border-radius:15px;background:linear-gradient(120deg,#30204e,#1a1728)">
+<div class="eyebrow">СТАТУС АККАУНТА</div>
+<div id="profileVipBadge" style="font-size:19px;font-weight:900;margin:7px 0;color:#d7c5ff">◇ Обычный аккаунт</div>
+<div class="note" id="profileVipUntil">VIP-привилегии пока не активны.</div>
+<button class="secondary" id="profileVipDetails">Посмотреть бонусы и VIP</button>
+</div>
 <p class="note">Пополнение баланса пока доступно через существующий раздел бота. Здесь можно посмотреть баланс и историю заказов.</p>
 <button class="cta" id="profileOrders">Мои заказы</button>
 </div>
@@ -235,6 +241,13 @@ async function loadData(){
       $("#shop .note").textContent=storeOpen?"Доступно: "+availableStock+" шт.":"Продажи временно приостановлены.";
     }
     $("#profileBalance").textContent=money(balance);
+     const vipActive=Boolean(data.vip_until)&&new Date(data.vip_until).getTime()>Date.now();
+     $("#profileVipBadge").textContent=vipActive?"👑 VIP-АККАУНТ":"◇ Обычный аккаунт";
+     $("#profileVipBadge").style.color=vipActive?"#f0d28a":"#d7c5ff";
+     $("#profileVipUntil").textContent=vipActive
+       ?"VIP действует до "+new Date(data.vip_until).toLocaleString("ru-RU")+". Приоритетная поддержка включена."
+       :"VIP не активен. Получить VIP можно в кейсе DIGITAL AI PREMIUM.";
+     $("#profileVipCard").style.borderColor=vipActive?"#b58a43":"#6846a0";
     if(data.loyalty){$("#vipTier").textContent=data.loyalty.tier;$("#vipSpend").textContent="Оплачено: "+money(data.loyalty.paid_total);}
     if(data.referral){$("#refLink").textContent=data.referral.link;$("#refStats").textContent="Приглашено: "+data.referral.count+" · Бонусов начислено: "+data.referral.rewarded+" · Бонус за первую завершённую покупку: "+money(data.referral.reward);}
     const notificationList=$("#notificationsList");notificationList.textContent=data.notifications?.length?data.notifications.map(n=>n.title+": "+n.body).join("\n"):"Пока уведомлений нет.";
@@ -411,6 +424,7 @@ $("#receiptFile").addEventListener("change",async event=>{
 $("#toOrders").addEventListener("click",()=>show("orders"));
 $("#refreshOrders").addEventListener("click",loadData);
 $("#profileOrders").addEventListener("click",()=>show("orders"));
+$("#profileVipDetails").addEventListener("click",()=>show("perks"));
 document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
 $("#copyRef").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("#refLink").textContent);$("#copyRef").textContent="Ссылка скопирована";}catch(e){alert("Не удалось скопировать автоматически. Выдели ссылку и скопируй её.");}});
 $("#togglePaidCase").addEventListener("click",async()=>{
