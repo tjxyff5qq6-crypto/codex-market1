@@ -485,6 +485,20 @@ async def init_db():
             )
         """)
 
+async def add_user_notification(user_id: int, title: str, body: str):
+    async with pool.acquire() as conn:
+        await conn.execute("INSERT INTO user_notifications (user_id, title, body) VALUES ($1, $2, $3)", user_id, title, body)
+
+async def reward_referrer(conn, buyer_id: int, order_id: int):
+    profile = await conn.fetchrow("SELECT referred_by, referral_rewarded FROM user_profiles WHERE user_id=$1 FOR UPDATE", buyer_id)
+    if not profile or not profile["referred_by"] or profile["referral_rewarded"]:
+        return
+    referrer_id = int(profile["referred_by"])
+    await conn.execute("INSERT INTO user_balances (user_id, balance) VALUES ($1, 50) ON CONFLICT (user_id) DO UPDATE SET balance=user_balances.balance+50, updated_at=NOW()", referrer_id)
+    await conn.execute("INSERT INTO balance_transactions (user_id, amount, transaction_type, status, description, completed_at) VALUES ($1, 50, 'refund', 'completed', $2, NOW())", referrer_id, f"Реферальный бонус за заказ №{order_id}")
+    await conn.execute("UPDATE user_profiles SET referral_rewarded=TRUE WHERE user_id=$1", buyer_id)
+    await conn.execute("INSERT INTO user_notifications (user_id, title, body) VALUES ($1, '🎁 Реферальный бонус', 'Начислено 50 ₽ за первую завершённую покупку приглашённого пользователя.')", referrer_id)
+
 async def set_user_state(user_id: int, state_key: str, state_value: str = None):
     async with pool.acquire() as conn:
         await conn.execute("""
@@ -525,6 +539,12 @@ async def get_user_balance(user_id: int) -> int:
             VALUES ($1)
             ON CONFLICT (user_id) DO NOTHING
         """, user_id)
+        await conn.execute("INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", user_id)
+        paid_total = await conn.fetchval("SELECT COALESCE(SUM(total_amount), 0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL", user_id)
+        referral_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1", user_id)
+        referral_rewarded_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1 AND referral_rewarded=TRUE", user_id)
+        notification_rows = await conn.fetch("SELECT title, body, is_read FROM user_notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 10", user_id)
+        support_rows = await conn.fetch("SELECT id, message, status FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5", user_id)
 
         balance = await conn.fetchval("""
             SELECT balance
@@ -552,12 +572,17 @@ async def notify_admins(text, reply_markup=None):
 @dp.message(CommandStart())
 async def start(message: Message):
     await clear_user_state(message.from_user.id)
-
-    await message.answer(
-        "👋 Добро пожаловать в Digital Store AI!\n\n"
-        "Выбери нужный раздел:",
-        reply_markup=main_keyboard()
-    )
+    parts = (message.text or "").split(maxsplit=1)
+    referrer_id = None
+    if len(parts) == 2 and parts[1].startswith("ref_"):
+        try:
+            referrer_id = int(parts[1][4:])
+        except ValueError:
+            referrer_id = None
+    async with pool.acquire() as conn:
+        await conn.execute("INSERT INTO user_profiles (user_id, referred_by) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING", message.from_user.id, referrer_id if referrer_id and referrer_id != message.from_user.id else None)
+    welcome = await get_store_setting("welcome_text", "Добро пожаловать!")
+    await message.answer(f"👋 {welcome}\n\nВыбери нужный раздел:", reply_markup=main_keyboard())
 
 
 @dp.message(F.web_app_data)
@@ -2840,6 +2865,9 @@ async def change_status(callback: CallbackQuery):
                     )
                     VALUES ($1, $2)
                 """, order_id, new_status)
+                if new_status == "done":
+                    await reward_referrer(conn, row["user_id"], order_id)
+                await conn.execute("INSERT INTO user_notifications (user_id, title, body) VALUES ($1, $2, $3)", row["user_id"], "📦 Статус заказа обновлён", f"Заказ №{order_id}: {STATUSES[new_status]}")
 
     if row:
         try:
@@ -3347,7 +3375,11 @@ async def miniapp_data_api(request):
         "orders": orders,
         "product": {
             "name": PRODUCTS["codex"]["name"],
-            "price": int(price_value or PRODUCTS["codex"]["rub_price"]), "stock": int(stock_value or 0), "sales_enabled": str(sales_value or "true").lower() == "true"
+            "price": int(price_value or PRODUCTS["codex"]["rub_price"]), "stock": int(stock_value or 0), "sales_enabled": str(sales_value or "true").lower() == "true",
+        "loyalty": {"paid_total": int(paid_total or 0), "tier": ("Platinum" if int(paid_total or 0) >= 50000 else "Gold" if int(paid_total or 0) >= 15000 else "Silver" if int(paid_total or 0) >= 5000 else "Bronze")},
+        "referral": {"count": int(referral_count or 0), "rewarded": int(referral_rewarded_count or 0), "reward": 50, "link": "https://t.me/" + (await bot.get_me()).username + "?start=ref_" + str(user_id)},
+        "notifications": [{"title": row["title"], "body": row["body"], "is_read": row["is_read"]} for row in notification_rows],
+        "support_tickets": [{"id": row["id"], "message": row["message"], "status": row["status"]} for row in support_rows]
         },
         "bank": {
             "name": "АЛЬФА БАНК",
@@ -3590,6 +3622,25 @@ async def miniapp_order_api(request):
     })
 
 
+async def miniapp_support_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData"))
+    message_text = data.get("message")
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if not isinstance(message_text, str) or not message_text.strip() or len(message_text.strip()) > 1500:
+        return web.json_response({"ok": False, "error": "invalid_message"}, status=400)
+    async with pool.acquire() as conn:
+        ticket_id = await conn.fetchval("INSERT INTO support_tickets (user_id, message) VALUES ($1, $2) RETURNING id", user_id, message_text.strip())
+    await add_user_notification(user_id, "💬 Обращение отправлено", f"Обращение №{ticket_id} передано поддержке.")
+    await notify_admins(f"💬 НОВОЕ ОБРАЩЕНИЕ №{ticket_id}\nПокупатель: {user_id}\n\n{message_text.strip()}")
+    return web.json_response({"ok": True, "ticket_id": ticket_id})
+
 async def miniapp_receipt_api(request):
     try:
         data = await request.json()
@@ -3747,6 +3798,7 @@ app.router.add_get("/miniapp/data", miniapp_data_api)
 app.router.add_post("/miniapp/promo", miniapp_promo_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
 app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
+app.router.add_post("/miniapp/support", miniapp_support_api)
 app.router.add_get(
     "/app",
     lambda request: web.FileResponse(os.path.join(os.path.dirname(__file__), "miniapp", "index.html"))
