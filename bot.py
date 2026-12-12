@@ -517,6 +517,9 @@ async def clear_user_state(user_id: int):
 
 async def get_user_balance(user_id: int) -> int:
     async with pool.acquire() as conn:
+        price_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='codex_price'")
+        sales_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled'")
+        stock_value = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key='codex'")
         await conn.execute("""
             INSERT INTO user_balances (user_id)
             VALUES ($1)
@@ -3344,7 +3347,7 @@ async def miniapp_data_api(request):
         "orders": orders,
         "product": {
             "name": PRODUCTS["codex"]["name"],
-            "price": int(PRODUCTS["codex"]["rub_price"])
+            "price": int(price_value or PRODUCTS["codex"]["rub_price"]), "stock": int(stock_value or 0), "sales_enabled": str(sales_value or "true").lower() == "true"
         },
         "bank": {
             "name": "АЛЬФА БАНК",
@@ -3439,7 +3442,12 @@ async def miniapp_order_api(request):
         return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
 
     item = PRODUCTS[key]
-    subtotal = quantity * int(item["rub_price"])
+    async with pool.acquire() as setting_conn:
+        current_price = await setting_conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='codex_price'")
+        sales_enabled = await setting_conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled'")
+    if str(sales_enabled or 'true').lower() != 'true':
+        return web.json_response({"ok": False, "error": "sales_paused"}, status=409)
+    subtotal = quantity * int(current_price or item["rub_price"])
     discount = 0
     total_amount = subtotal
     order_id = None
@@ -3447,6 +3455,10 @@ async def miniapp_order_api(request):
 
     async with pool.acquire() as conn:
         async with conn.transaction():
+            stock = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key=$1 FOR UPDATE", key)
+            if stock is None or int(stock) < quantity:
+                return web.json_response({"ok": False, "error": "out_of_stock", "stock": int(stock or 0)}, status=409)
+            await conn.execute("UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1", key, quantity)
             if promo_code:
                 promo = await conn.fetchrow("""
                     UPDATE promo_codes
