@@ -611,6 +611,19 @@ async def init_db():
             )
         """)
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS telegram_users (
+                user_id BIGINT PRIMARY KEY,
+                username TEXT,
+                first_name TEXT,
+                last_name TEXT,
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_telegram_users_username_lower
+            ON telegram_users (LOWER(username)) WHERE username IS NOT NULL
+        """)
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS support_tickets (
                 id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
                 message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
@@ -756,6 +769,7 @@ async def notify_admins(text, reply_markup=None):
 @dp.message(CommandStart())
 async def start(message: Message):
     await clear_user_state(message.from_user.id)
+    await save_telegram_user(message.from_user.id, message.from_user.username, message.from_user.first_name, message.from_user.last_name)
     parts = (message.text or "").split(maxsplit=1)
     referrer_id = None
     if len(parts) == 2 and parts[1].startswith("ref_"):
@@ -2331,8 +2345,9 @@ async def help_menu(callback: CallbackQuery):
 async def render_admin_orders(message, rows, title, back_data="admin_home"):
     keyboard = []
     for row in rows:
+        customer = await get_user_display(row["user_id"])
         keyboard.append([InlineKeyboardButton(
-            text=(f"№{row['id']} — {row['quantity'] or 1} шт. — "
+            text=(f"№{row['id']} · {customer} — {row['quantity'] or 1} шт. — "
                   f"{row['total_amount'] or 0} ₽ — {STATUSES.get(row['status'], row['status'])}"),
             callback_data=f"admin_order:{row['id']}"
         )])
@@ -3064,7 +3079,7 @@ async def admin_order(callback: CallbackQuery):
         f"Цена за штуку: {price} ₽\n"
         f"Итого: {total_amount} ₽\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"Покупатель: {row['user_id']}\n"
+        f"Покупатель: {await get_user_display(row['user_id'])}\n"
         f"Статус: {status}\n"
         f"Сообщение: {row['delivery_note'] or 'Нет'}",
         reply_markup=keyboard
@@ -3322,7 +3337,7 @@ async def handle_text(message: Message):
         await message.answer(
             f"🔎 Найден заказ №{row['id']}\n"
             f"Товар: {row['product_name']}\n"
-            f"Покупатель ID: {row['user_id']}\n"
+            f"Покупатель: {await get_user_display(row['user_id'])}\n"
             f"Количество: {row['quantity']} шт.\n"
             f"Сумма: {row['total_amount']} ₽\n"
             f"Статус: {STATUSES.get(row['status'], row['status'])}",
@@ -3538,6 +3553,47 @@ async def handle_text(message: Message):
     )
 
 
+async def save_telegram_user(user_id, username=None, first_name=None, last_name=None):
+    if not user_id:
+        return
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO telegram_users (user_id, username, first_name, last_name, updated_at)
+            VALUES ($1, $2, $3, $4, NOW())
+            ON CONFLICT (user_id) DO UPDATE SET
+                username=EXCLUDED.username,
+                first_name=EXCLUDED.first_name,
+                last_name=EXCLUDED.last_name,
+                updated_at=NOW()
+        """, int(user_id), username or None, first_name or None, last_name or None)
+
+
+async def get_user_display(user_id):
+    user_id = int(user_id)
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT username, first_name, last_name FROM telegram_users WHERE user_id=$1",
+            user_id
+        )
+    if row:
+        if row["username"]:
+            return "@" + row["username"]
+        full_name = " ".join(x for x in (row["first_name"], row["last_name"]) if x)
+        if full_name:
+            return f"{full_name} (ID: {user_id})"
+    try:
+        chat = await bot.get_chat(user_id)
+        await save_telegram_user(user_id, chat.username, chat.first_name, chat.last_name)
+        if chat.username:
+            return "@" + chat.username
+        full_name = " ".join(x for x in (chat.first_name, chat.last_name) if x)
+        if full_name:
+            return f"{full_name} (ID: {user_id})"
+    except Exception:
+        pass
+    return f"ID: {user_id}"
+
+
 def validate_telegram_init_data(init_data: str):
     if not isinstance(init_data, str) or not init_data:
         return None
@@ -3579,6 +3635,13 @@ async def miniapp_data_api(request):
     user_id = validate_telegram_init_data(request.query.get("initData", ""))
     if user_id is None:
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+
+    try:
+        init_pairs = dict(parse_qsl(request.query.get("initData", ""), keep_blank_values=True))
+        init_user = json.loads(init_pairs.get("user", "{}"))
+        await save_telegram_user(user_id, init_user.get("username"), init_user.get("first_name"), init_user.get("last_name"))
+    except Exception:
+        logging.exception("Could not cache Mini App Telegram profile")
 
     async with pool.acquire() as conn:
         price_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='codex_price'")
@@ -4023,12 +4086,28 @@ async def miniapp_admin_balance_credit_api(request):
         return web.json_response({"ok": False, "error": "forbidden"}, status=403)
 
     try:
-        target_user_id = int(data.get("user_id"))
+        target_value = str(data.get("user_id", "")).strip()
         amount = int(data.get("amount"))
     except (TypeError, ValueError):
         return web.json_response({"ok": False, "error": "invalid_user_or_amount"}, status=400)
     operation_key = data.get("operation_key")
     description = data.get("description", "")
+    target_user_id = None
+    if target_value.startswith("@"):
+        username = target_value[1:].strip().lstrip("@")
+        if not username or len(username) > 32:
+            return web.json_response({"ok": False, "error": "invalid_user_or_amount"}, status=400)
+        async with pool.acquire() as conn:
+            target_user_id = await conn.fetchval(
+                "SELECT user_id FROM telegram_users WHERE LOWER(username)=LOWER($1)", username
+            )
+        if target_user_id is None:
+            return web.json_response({"ok": False, "error": "username_not_found"}, status=404)
+    else:
+        try:
+            target_user_id = int(target_value)
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "invalid_user_or_amount"}, status=400)
     if target_user_id <= 0 or amount < 1 or amount > 1000000:
         return web.json_response({"ok": False, "error": "invalid_user_or_amount"}, status=400)
     if not isinstance(operation_key, str) or not (16 <= len(operation_key) <= 100):
