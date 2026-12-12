@@ -1,33 +1,41 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#09090f">
 <title>DIGITAL AI</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-:root{color-scheme:dark;--bg:#09090f;--panel:#141421;--panel2:#1c1b2c;--text:#f7f5ff;--muted:#9996ad;--accent:#9b6cff;--line:#29263a}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#35205d 0,transparent 55%),var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:20px 16px 30px}
-.wrap{max-width:520px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;margin:8px 0 24px}.brand{font-size:13px;letter-spacing:2px;color:#c5a9ff;font-weight:800}.pill{font-size:11px;color:#bba1ff;background:#241a39;border:1px solid #49336b;padding:7px 10px;border-radius:30px}
-h1{font-size:29px;line-height:1.1;margin:0 0 8px;letter-spacing:-.8px}.sub{color:var(--muted);line-height:1.5;margin:0 0 22px}
-.card{background:linear-gradient(145deg,#1b1930,#11111b);border:1px solid var(--line);border-radius:22px;padding:18px;box-shadow:0 16px 40px #0005}
-.product-art{height:145px;border-radius:16px;background:radial-gradient(circle at 50% 35%,#7544c9 0,#30204f 36%,#171323 75%);display:grid;place-items:center;margin-bottom:17px;overflow:hidden;position:relative}
-.product-art:before,.product-art:after{content:"";position:absolute;border:1px solid #b99aff55;border-radius:50%;width:190px;height:190px}
-.product-art:after{width:130px;height:130px}
-.logo{font-weight:900;font-size:35px;letter-spacing:-2px;text-shadow:0 4px 30px #b68aff;z-index:1}.eyebrow{font-size:11px;letter-spacing:1.7px;color:#bda2ff;font-weight:800}.name{font-size:20px;font-weight:800;margin:7px 0}.desc{color:var(--muted);font-size:13px;line-height:1.5;margin-bottom:16px}
-.price-row{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:15px;margin-top:10px}.price{font-size:24px;font-weight:850}.muted{font-size:12px;color:var(--muted)}
-.section{font-size:13px;font-weight:750;margin:22px 0 11px}.qty{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.qty button{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:13px;padding:13px 10px;font-weight:750;font-size:14px}.qty button.active{border-color:var(--accent);background:#30204e;box-shadow:inset 0 0 0 1px var(--accent)}
-.total{display:flex;justify-content:space-between;align-items:center;margin:18px 0 12px;color:var(--muted)}.total strong{font-size:22px;color:var(--text)}
-.cta{width:100%;border:0;border-radius:14px;padding:16px;background:linear-gradient(100deg,#8d55ef,#b276ff);color:white;font-size:15px;font-weight:850;box-shadow:0 8px 24px #8d55ef44}.foot{text-align:center;color:#77738b;font-size:11px;line-height:1.5;margin:18px 12px}
+:root{color-scheme:dark;--bg:#09090f;--panel:#141421;--panel2:#1c1b2c;--text:#f7f5ff;--muted:#9996ad;--accent:#9b6cff;--line:#29263a;--green:#5dd6a0}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#35205d 0,transparent 55%),var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:16px 15px 100px}
+.wrap{max-width:520px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;margin:7px 0 24px}.brand{font-size:13px;letter-spacing:2px;color:#c5a9ff;font-weight:850}.pill{font-size:10px;color:#bba1ff;background:#241a39;border:1px solid #49336b;padding:7px 10px;border-radius:30px}
+h1{font-size:28px;line-height:1.12;margin:0 0 8px;letter-spacing:-.8px}h2{font-size:20px;margin:0 0 14px}.sub{color:var(--muted);line-height:1.5;margin:0 0 20px}
+.card{background:linear-gradient(145deg,#1b1930,#11111b);border:1px solid var(--line);border-radius:21px;padding:17px;margin-bottom:13px;box-shadow:0 14px 35px #0004}
+.product-art{height:135px;border-radius:16px;background:radial-gradient(circle at 50% 35%,#7544c9 0,#30204f 36%,#171323 75%);display:grid;place-items:center;margin-bottom:16px;position:relative;overflow:hidden}
+.product-art:before,.product-art:after{content:"";position:absolute;border:1px solid #b99aff55;border-radius:50%;width:190px;height:190px}.product-art:after{width:130px;height:130px}
+.logo{font-weight:950;font-size:35px;letter-spacing:-2px;text-shadow:0 4px 30px #b68aff;z-index:1}.eyebrow{font-size:10px;letter-spacing:1.7px;color:#bda2ff;font-weight:850}.name{font-size:19px;font-weight:850;margin:7px 0}.desc{color:var(--muted);font-size:13px;line-height:1.5;margin-bottom:15px}
+.price-row{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:14px;margin-top:10px}.price{font-size:24px;font-weight:900}.muted{font-size:12px;color:var(--muted)}
+.section{font-size:13px;font-weight:800;margin:19px 0 10px}.qty,.methods{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.qty button,.method{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:13px;padding:13px 9px;font-weight:750;font-size:13px}.qty button.active,.method.active{border-color:var(--accent);background:#30204e;box-shadow:inset 0 0 0 1px var(--accent)}
+.total{display:flex;justify-content:space-between;align-items:center;margin:17px 0 12px;color:var(--muted)}.total strong{font-size:22px;color:var(--text)}
+.cta{width:100%;border:0;border-radius:14px;padding:15px;background:linear-gradient(100deg,#8d55ef,#b276ff);color:white;font-size:15px;font-weight:850;box-shadow:0 8px 24px #8d55ef44}.cta:disabled{opacity:.55}.secondary{width:100%;border:1px solid var(--line);border-radius:13px;padding:13px;background:#1a1927;color:var(--text);font-weight:750;margin-top:9px}
+.note{font-size:12px;line-height:1.5;color:var(--muted);margin:12px 2px 0}.hidden{display:none!important}
+.nav{position:fixed;bottom:0;left:0;right:0;padding:10px max(14px,env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom));background:#0d0c14ed;border-top:1px solid #29263a;backdrop-filter:blur(18px);display:grid;grid-template-columns:repeat(3,1fr);gap:8px;z-index:5}
+.nav button{border:0;background:transparent;color:#8e8aa2;padding:8px 3px;font-size:11px;font-weight:750;border-radius:10px}.nav button.active{background:#241a39;color:#d7c5ff}
+.order{border:1px solid var(--line);background:#171624;border-radius:15px;padding:13px;margin:10px 0}.order-head{display:flex;justify-content:space-between;gap:8px;font-weight:800}.status{font-size:11px;color:#c5a9ff;background:#2a2040;border-radius:20px;padding:5px 8px;white-space:nowrap}.order-meta{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}
+input[type=file]{display:none}.bank-value{font-size:16px;font-weight:850;letter-spacing:.5px;margin:5px 0 12px;word-break:break-word}.field-label{font-size:11px;color:var(--muted)}.success{color:var(--green)}.error{color:#ff9292}.empty{text-align:center;color:var(--muted);padding:24px 10px;font-size:13px}
 </style>
 </head>
-<body><main class="wrap">
-<div class="top"><div class="brand">✦ DIGITAL AI</div><div class="pill">OFFICIAL STORE</div></div>
-<h1>Магазин нового<br>поколения</h1><p class="sub">Выбирай продукт, указывай количество и переходи к оформлению прямо в Telegram.</p>
-<section class="card">
+<body>
+<main class="wrap">
+<header class="top"><div class="brand">✦ DIGITAL AI</div><div class="pill">OFFICIAL STORE</div></header>
+
+<section id="shop">
+<h1>Магазин нового<br>поколения</h1><p class="sub">Выбирай количество и оформляй покупку прямо здесь — без перехода в чат.</p>
+<div class="card">
 <div class="product-art"><div class="logo">CODEX</div></div>
 <div class="eyebrow">API ACCESS</div><div class="name">Codex GPT-6.2</div>
-<div class="desc">Доступ к Codex через API. Выбери нужное количество. Минимальный заказ — 5 единиц.</div>
+<div class="desc">Доступ к Codex через API. Минимальный заказ — 5 единиц.</div>
 <div class="price-row"><div><div class="muted">Стоимость за 1 шт.</div><div class="price">150 ₽</div></div><div class="pill">от 5 штук</div></div>
 <div class="section">Выбери количество</div>
 <div class="qty" id="qty">
@@ -35,13 +43,165 @@ h1{font-size:29px;line-height:1.1;margin:0 0 8px;letter-spacing:-.8px}.sub{color
 <button data-q="15">15 шт. · 2 250 ₽</button><button data-q="20">20 шт. · 3 000 ₽</button>
 </div>
 <div class="total"><span>Итого к оплате</span><strong id="total">750 ₽</strong></div>
-<button class="cta" id="buy">Перейти к оформлению</button>
+<button class="cta" id="continue">Перейти к оплате</button>
+</div>
+<p class="note">Оплата с внутреннего баланса или банковским переводом. Все заказы сохраняются в личном кабинете.</p>
 </section>
-<div class="foot">Безопасное оформление через официального Telegram-бота.<br>Оплата по реквизитам или с внутреннего баланса.</div>
+
+<section id="checkout" class="hidden">
+<h1>Оформление заказа</h1><p class="sub">Проверь заказ и выбери способ оплаты.</p>
+<div class="card">
+<div class="eyebrow">ВАШ ЗАКАЗ</div><div class="name">Codex GPT-6.2</div>
+<div class="total"><span id="checkoutQty">5 шт.</span><strong id="checkoutTotal">750 ₽</strong></div>
+<div class="section">Способ оплаты</div>
+<div class="methods">
+<button class="method active" data-method="balance">💳 Баланс</button>
+<button class="method" data-method="bank">🏦 Перевод</button>
+</div>
+<div id="balanceInfo" class="note">Доступный баланс: <strong id="availableBalance">Загрузка…</strong></div>
+<button class="cta" id="confirm">Подтвердить и оплатить</button>
+<button class="secondary" id="backShop">Назад в магазин</button>
+</div>
+</section>
+
+<section id="payment" class="hidden">
+<h1>Оплата переводом</h1><p class="sub">Заказ создан. Переведи точную сумму по реквизитам ниже.</p>
+<div class="card">
+<div class="field-label">БАНК</div><div class="bank-value" id="bankName">—</div>
+<div class="field-label">НОМЕР КАРТЫ</div><div class="bank-value" id="bankCard">—</div>
+<div class="field-label">ПОЛУЧАТЕЛЬ</div><div class="bank-value" id="bankRecipient">—</div>
+<div class="total"><span>К оплате · заказ <span id="bankOrder">—</span></span><strong id="bankTotal">—</strong></div>
+<p class="note">После перевода загрузи изображение чека. Оно будет отправлено администраторам на проверку. Не загружай документы с посторонними личными данными.</p>
+<label class="cta" for="receiptFile" style="display:block;text-align:center;cursor:pointer">Загрузить чек</label>
+<input id="receiptFile" type="file" accept="image/*">
+<div id="receiptMessage" class="note"></div>
+<button class="secondary" id="toOrders">Перейти к моим заказам</button>
+</div>
+</section>
+
+<section id="orders" class="hidden">
+<h1>Мои заказы</h1><p class="sub">История покупок и актуальные статусы.</p>
+<div class="card"><div id="ordersList"><div class="empty">Загружаем заказы…</div></div><button class="secondary" id="refreshOrders">Обновить</button></div>
+</section>
+
+<section id="profile" class="hidden">
+<h1>Личный кабинет</h1><p class="sub">Информация о твоём аккаунте DIGITAL AI.</p>
+<div class="card">
+<div class="eyebrow">ТЕКУЩИЙ БАЛАНС</div><div class="price" id="profileBalance">— ₽</div>
+<p class="note">Пополнение баланса пока доступно через существующий раздел бота. Здесь можно посмотреть баланс и историю заказов.</p>
+<button class="cta" id="profileOrders">Мои заказы</button>
+</div>
+</section>
 </main>
+
+<nav class="nav">
+<button class="active" data-page="shop">🛍 Магазин</button>
+<button data-page="orders">📦 Заказы</button>
+<button data-page="profile">👤 Профиль</button>
+</nav>
+
 <script>
-const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
-let quantity=5;
-document.querySelectorAll('#qty button').forEach(b=>b.addEventListener('click',()=>{quantity=Number(b.dataset.q);document.querySelectorAll('#qty button').forEach(x=>x.classList.toggle('active',x===b));document.querySelector('#total').textContent=(quantity*150).toLocaleString('ru-RU')+' ₽';tg?.HapticFeedback?.selectionChanged()}));
-document.querySelector('#buy').addEventListener('click',async()=>{const button=document.querySelector('#buy');if(!tg?.initData){alert('Открой приложение через Telegram-бота.');return}button.disabled=true;button.textContent='Отправляем заказ…';try{const response=await fetch('/miniapp/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,action:'buy',key:'codex',quantity})});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||'Не удалось оформить заказ');button.textContent='Заказ отправлен в Telegram ✓';tg.HapticFeedback?.notificationOccurred('success');}catch(error){button.disabled=false;button.textContent='Перейти к оформлению';alert('Не удалось отправить заказ. Попробуй ещё раз.');console.error(error)}});
-</script></body></html>
+const tg=window.Telegram?.WebApp;
+tg?.ready();tg?.expand();
+const $=s=>document.querySelector(s);
+let quantity=5,method="balance",balance=0,currentOrder=null;
+const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
+function show(page){
+  ["shop","checkout","payment","orders","profile"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
+  document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
+  if(page==="orders"||page==="profile")loadData();
+}
+async function api(path,options={}){
+  if(!tg?.initData)throw new Error("Открой Mini App через Telegram-бота.");
+  const response=await fetch(path+(path.includes("?")?"&":"?")+"initData="+encodeURIComponent(tg.initData),options);
+  const result=await response.json();
+  if(!response.ok||!result.ok)throw new Error(result.error||"Ошибка запроса");
+  return result;
+}
+async function loadData(){
+  try{
+    const data=await api("/miniapp/data");
+    balance=data.balance;
+    $("#profileBalance").textContent=money(balance);
+    $("#availableBalance").textContent=money(balance);
+    const list=$("#ordersList");list.replaceChildren();
+    if(!data.orders.length){list.innerHTML='<div class="empty">Заказов пока нет</div>';return}
+    data.orders.forEach(order=>{
+      const el=document.createElement("div");el.className="order";
+      const head=document.createElement("div");head.className="order-head";
+      const id=document.createElement("span");id.textContent="Заказ №"+order.id;
+      const status=document.createElement("span");status.className="status";status.textContent=order.status;
+      head.append(id,status);el.append(head);
+      const meta=document.createElement("div");meta.className="order-meta";
+      meta.textContent=order.product+" · "+order.quantity+" шт. · "+money(order.total)+" · "+(order.payment_method==="bank"?"Перевод":"Баланс");
+      el.append(meta);
+      if(order.needs_receipt){
+        const btn=document.createElement("button");btn.className="secondary";btn.textContent="Загрузить чек";
+        btn.addEventListener("click",()=>{currentOrder=order.id;show("payment");$("#bankOrder").textContent="#"+order.id;$("#bankTotal").textContent=money(order.total);});
+        el.append(btn);
+      }
+      list.append(el);
+    });
+  }catch(e){$("#ordersList").textContent="Не удалось загрузить данные. Открой приложение заново."}
+}
+document.querySelectorAll("#qty button").forEach(b=>b.addEventListener("click",()=>{
+  quantity=Number(b.dataset.q);
+  document.querySelectorAll("#qty button").forEach(x=>x.classList.toggle("active",x===b));
+  $("#total").textContent=money(quantity*150);tg?.HapticFeedback?.selectionChanged();
+}));
+document.querySelectorAll(".method").forEach(b=>b.addEventListener("click",()=>{
+  method=b.dataset.method;document.querySelectorAll(".method").forEach(x=>x.classList.toggle("active",x===b));
+  $("#balanceInfo").classList.toggle("hidden",method!=="balance");
+  $("#confirm").textContent=method==="balance"?"Подтвердить и оплатить":"Создать заказ";
+}));
+$("#continue").addEventListener("click",async()=>{
+  $("#checkoutQty").textContent=quantity+" шт.";$("#checkoutTotal").textContent=money(quantity*150);
+  $("#balanceInfo").classList.remove("hidden");$("#confirm").textContent="Подтвердить и оплатить";
+  show("checkout");await loadData();
+});
+$("#backShop").addEventListener("click",()=>show("shop"));
+$("#confirm").addEventListener("click",async()=>{
+  const btn=$("#confirm");btn.disabled=true;btn.textContent="Обрабатываем…";
+  try{
+    const result=await api("/miniapp/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"buy",key:"codex",quantity,method})});
+    currentOrder=result.order_id;
+    if(method==="balance"){
+      balance=result.balance;$("#profileBalance").textContent=money(balance);tg?.HapticFeedback?.notificationOccurred("success");
+      alert("Оплата прошла успешно! Заказ №"+result.order_id+" создан.");
+      show("orders");
+    }else{
+      $("#bankName").textContent=result.bank.name;$("#bankCard").textContent=result.bank.card;$("#bankRecipient").textContent=result.bank.recipient;
+      $("#bankOrder").textContent="#"+result.order_id;$("#bankTotal").textContent=money(result.total);
+      $("#receiptMessage").textContent="";show("payment");
+    }
+  }catch(e){
+    if(e.message==="insufficient_balance")alert("Недостаточно средств на балансе. Доступно: "+money(balance)+". Стоимость: "+money(quantity*150)+".");
+    else alert("Не удалось оформить заказ. Попробуй ещё раз.");
+  }finally{btn.disabled=false;btn.textContent=method==="balance"?"Подтвердить и оплатить":"Создать заказ"}
+});
+$("#receiptFile").addEventListener("change",async event=>{
+  const file=event.target.files?.[0];if(!file)return;
+  if(!file.type.startsWith("image/")){alert("Выбери изображение чека.");return}
+  if(file.size>8*1024*1024){alert("Размер изображения должен быть не больше 8 МБ.");return}
+  if(!currentOrder){alert("Сначала выбери заказ.");return}
+  $("#receiptMessage").textContent="Отправляем чек…";
+  const reader=new FileReader();
+  reader.onload=async()=>{
+    try{
+      await api("/miniapp/receipt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order_id:currentOrder,image:reader.result})});
+      $("#receiptMessage").textContent="✓ Чек отправлен администраторам на проверку.";
+      $("#receiptMessage").className="note success";tg?.HapticFeedback?.notificationOccurred("success");
+    }catch(e){$("#receiptMessage").textContent="Не удалось отправить чек. Попробуй ещё раз.";$("#receiptMessage").className="note error"}
+    event.target.value="";
+  };
+  reader.onerror=()=>{$("#receiptMessage").textContent="Не удалось прочитать файл."};
+  reader.readAsDataURL(file);
+});
+$("#toOrders").addEventListener("click",()=>show("orders"));
+$("#refreshOrders").addEventListener("click",loadData);
+$("#profileOrders").addEventListener("click",()=>show("orders"));
+document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
+loadData();
+</script>
+</body>
+</html>
