@@ -625,6 +625,34 @@ async def init_db():
             )
         """)
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS loyalty_accounts (
+                user_id BIGINT PRIMARY KEY,
+                points BIGINT NOT NULL DEFAULT 0 CHECK (points >= 0),
+                lifetime_earned BIGINT NOT NULL DEFAULT 0,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS loyalty_transactions (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                points BIGINT NOT NULL,
+                transaction_type TEXT NOT NULL CHECK (transaction_type IN ('purchase','achievement','redeem','admin')),
+                description TEXT NOT NULL,
+                order_id BIGINT UNIQUE REFERENCES store_orders(id),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_achievements (
+                user_id BIGINT NOT NULL,
+                achievement_key TEXT NOT NULL,
+                reward_points BIGINT NOT NULL DEFAULT 0,
+                unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, achievement_key)
+            )
+        """)
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS telegram_users (
                 user_id BIGINT PRIMARY KEY,
                 username TEXT,
@@ -772,6 +800,88 @@ async def reward_referrer(conn, buyer_id: int, order_id: int):
     await conn.execute("INSERT INTO balance_transactions (user_id, amount, transaction_type, status, description, completed_at) VALUES ($1, 50, 'refund', 'completed', $2, NOW())", referrer_id, f"Реферальный бонус за заказ №{order_id}")
     await conn.execute("UPDATE user_profiles SET referral_rewarded=TRUE WHERE user_id=$1", buyer_id)
     await conn.execute("INSERT INTO user_notifications (user_id, title, body) VALUES ($1, '🎁 Реферальный бонус', 'Начислено 50 ₽ за первую завершённую покупку приглашённого пользователя.')", referrer_id)
+
+
+
+async def award_achievement(conn, user_id: int, key: str, title: str, reward_points: int):
+    inserted = await conn.fetchval("""
+        INSERT INTO user_achievements(user_id, achievement_key, reward_points)
+        VALUES($1, $2, $3)
+        ON CONFLICT(user_id, achievement_key) DO NOTHING
+        RETURNING achievement_key
+    """, user_id, key, reward_points)
+    if not inserted:
+        return False
+    await conn.execute("""
+        INSERT INTO loyalty_accounts(user_id, points, lifetime_earned)
+        VALUES($1, $2, $2)
+        ON CONFLICT(user_id) DO UPDATE
+        SET points=loyalty_accounts.points+EXCLUDED.points,
+            lifetime_earned=loyalty_accounts.lifetime_earned+EXCLUDED.lifetime_earned,
+            updated_at=NOW()
+    """, user_id, reward_points)
+    await conn.execute("""
+        INSERT INTO loyalty_transactions(user_id, points, transaction_type, description)
+        VALUES($1, $2, 'achievement', $3)
+    """, user_id, reward_points, f"Достижение: {title}")
+    await conn.execute("""
+        INSERT INTO user_notifications(user_id, title, body)
+        VALUES($1, '🏆 Новое достижение!', $2)
+    """, user_id, f"Получено достижение «{title}». Начислено {reward_points} бонусных баллов.")
+    return True
+
+
+async def award_loyalty_for_order(conn, user_id: int, order_id: int, total_amount: int):
+    """Начисляет баллы один раз после завершения оплаченного заказа."""
+    paid = await conn.fetchval(
+        "SELECT paid_at IS NOT NULL FROM store_orders WHERE id=$1 AND user_id=$2",
+        order_id, user_id
+    )
+    if not paid:
+        return
+    vip = bool(await conn.fetchval(
+        "SELECT EXISTS(SELECT 1 FROM user_profiles WHERE user_id=$1 AND vip_until>NOW())",
+        user_id
+    ))
+    points = max(0, int(total_amount or 0) // 100) * (2 if vip else 1)
+    if points:
+        inserted = await conn.fetchval("""
+            INSERT INTO loyalty_transactions(user_id, points, transaction_type, description, order_id)
+            VALUES($1, $2, 'purchase', $3, $4)
+            ON CONFLICT(order_id) DO NOTHING
+            RETURNING id
+        """, user_id, points, f"Бонус за завершённый заказ №{order_id}", order_id)
+        if inserted:
+            await conn.execute("""
+                INSERT INTO loyalty_accounts(user_id, points, lifetime_earned)
+                VALUES($1, $2, $2)
+                ON CONFLICT(user_id) DO UPDATE
+                SET points=loyalty_accounts.points+EXCLUDED.points,
+                    lifetime_earned=loyalty_accounts.lifetime_earned+EXCLUDED.lifetime_earned,
+                    updated_at=NOW()
+            """, user_id, points)
+            await conn.execute("""
+                INSERT INTO user_notifications(user_id, title, body)
+                VALUES($1, '⭐ Начислены бонусные баллы', $2)
+            """, user_id, f"За заказ №{order_id} начислено {points} баллов" + (" (VIP x2)." if vip else "."))
+
+    completed = await conn.fetchval(
+        "SELECT COUNT(*) FROM store_orders WHERE user_id=$1 AND status='done'",
+        user_id
+    )
+    spent = await conn.fetchval(
+        "SELECT COALESCE(SUM(total_amount),0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL",
+        user_id
+    )
+    if int(completed or 0) >= 1:
+        await award_achievement(conn, user_id, "first_order", "Первая покупка", 25)
+    if int(completed or 0) >= 5:
+        await award_achievement(conn, user_id, "five_orders", "Постоянный покупатель", 50)
+    if int(completed or 0) >= 10:
+        await award_achievement(conn, user_id, "ten_orders", "Верный клиент", 100)
+    if int(spent or 0) >= 5000:
+        await award_achievement(conn, user_id, "spent_5000", "Покупки на 5 000 ₽", 100)
+
 
 async def set_user_state(user_id: int, state_key: str, state_value: str = None):
     async with pool.acquire() as conn:
@@ -3198,6 +3308,7 @@ async def change_status(callback: CallbackQuery):
                 """, order_id, new_status)
                 if new_status == "done":
                     await reward_referrer(conn, row["user_id"], order_id)
+                    await award_loyalty_for_order(conn, int(row["user_id"]), order_id, int(row["total_amount"] or 0))
                 if new_status == "cancelled" and old_order and old_order["status"] != "cancelled":
                     await conn.execute("UPDATE product_inventory SET stock=stock+$2, updated_at=NOW() WHERE product_key=$1", old_order["product_key"], old_order["quantity"])
                 await conn.execute("INSERT INTO user_notifications (user_id, title, body) VALUES ($1, $2, $3)", row["user_id"], "📦 Статус заказа обновлён", f"Заказ №{order_id}: {STATUSES[new_status]}")
@@ -3906,6 +4017,12 @@ async def miniapp_data_api(request):
         stock_value = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key='codex'")
         await conn.execute("INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", user_id)
         vip_until = await conn.fetchval("SELECT vip_until FROM user_profiles WHERE user_id=$1", user_id)
+        await conn.execute("INSERT INTO loyalty_accounts(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
+        loyalty_row = await conn.fetchrow("SELECT points, lifetime_earned FROM loyalty_accounts WHERE user_id=$1", user_id)
+        achievement_rows = await conn.fetch("""
+            SELECT achievement_key, reward_points, unlocked_at
+            FROM user_achievements WHERE user_id=$1 ORDER BY unlocked_at DESC
+        """, user_id)
         paid_total = await conn.fetchval("SELECT COALESCE(SUM(total_amount), 0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL", user_id)
         referral_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1", user_id)
         referral_rewarded_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1 AND referral_rewarded=TRUE", user_id)
@@ -3969,6 +4086,13 @@ async def miniapp_data_api(request):
         "is_admin": user_id in ADMIN_IDS,
         "balance": int(balance or 0),
         "vip_until": vip_until.isoformat() if vip_until else None,
+        "loyalty_points": int(loyalty_row["points"] or 0),
+        "loyalty_lifetime": int(loyalty_row["lifetime_earned"] or 0),
+        "achievements": [{
+            "key": row["achievement_key"],
+            "reward_points": int(row["reward_points"] or 0),
+            "unlocked_at": row["unlocked_at"].isoformat() if row["unlocked_at"] else None
+        } for row in achievement_rows],
         "orders": orders,
         "product": {
             "name": PRODUCTS["codex"]["name"],
