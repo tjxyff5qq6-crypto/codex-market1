@@ -3451,7 +3451,9 @@ async def miniapp_promo_api(request):
     if not isinstance(key, str) or key not in PRODUCTS or quantity not in (5, 10, 15, 20):
         return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
     code = code.strip().upper()
-    subtotal = quantity * int(PRODUCTS[key]["rub_price"])
+    async with pool.acquire() as conn:
+        current_price = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "codex_price")
+    subtotal = quantity * int(current_price or PRODUCTS[key]["rub_price"])
     async with pool.acquire() as conn:
         promo = await conn.fetchrow("""
             SELECT discount_percent
