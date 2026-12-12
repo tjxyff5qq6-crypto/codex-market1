@@ -710,10 +710,13 @@ async def init_db():
         await conn.execute("""
             ALTER TABLE case_openings
             ADD COLUMN IF NOT EXISTS opened_day DATE NOT NULL
-            DEFAULT ((NOW() AT TIME ZONE 'UTC')::date)
+            DEFAULT CURRENT_DATE
         """)
+        # Remove the legacy daily-case index if it was created with a
+        # non-IMMUTABLE date expression. The replacement indexes plain columns.
+        await conn.execute("DROP INDEX IF EXISTS idx_case_daily_once")
         await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_case_daily_once
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_case_daily_once_v2
             ON case_openings(user_id, opened_day)
             WHERE case_type='daily'
         """)
