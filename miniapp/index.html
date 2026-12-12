@@ -22,7 +22,7 @@ h1{font-size:28px;line-height:1.12;margin:0 0 8px;letter-spacing:-.8px}h2{font-s
 .note{font-size:12px;line-height:1.5;color:var(--muted);margin:12px 2px 0}.hidden{display:none!important}
 .nav{position:fixed;bottom:0;left:0;right:0;padding:10px max(14px,env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom));background:#0d0c14ed;border-top:1px solid #29263a;backdrop-filter:blur(18px);display:grid;grid-template-columns:repeat(3,1fr);gap:8px;z-index:5}
 .nav button{border:0;background:transparent;color:#8e8aa2;padding:8px 3px;font-size:11px;font-weight:750;border-radius:10px}.nav button.active{background:#241a39;color:#d7c5ff}
-.order{border:1px solid var(--line);background:#171624;border-radius:15px;padding:13px;margin:10px 0}.order-head{display:flex;justify-content:space-between;gap:8px;font-weight:800}.status{font-size:11px;color:#c5a9ff;background:#2a2040;border-radius:20px;padding:5px 8px;white-space:nowrap}.order-meta{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}
+.order{border:1px solid var(--line);background:#171624;border-radius:15px;padding:13px;margin:10px 0}.order-head{display:flex;justify-content:space-between;gap:8px;font-weight:800}.status{font-size:11px;color:#c5a9ff;background:#2a2040;border-radius:20px;padding:5px 8px;white-space:nowrap}.order-meta{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}.promo-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin:15px 0 7px}.promo-row input{min-width:0;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);font-size:14px;text-transform:uppercase}.promo-row button{border:1px solid #6846a0;background:#2b1d43;color:#e4d5ff;border-radius:12px;padding:0 14px;font-weight:800}.promo-message{font-size:12px;color:var(--muted);min-height:17px}.promo-message.success{color:var(--green)}.promo-message.error{color:#ff9292}.discount-line{display:flex;justify-content:space-between;color:var(--green);font-size:13px;margin:8px 0}
 input[type=file]{display:none}.bank-value{font-size:16px;font-weight:850;letter-spacing:.5px;margin:5px 0 12px;word-break:break-word}.field-label{font-size:11px;color:var(--muted)}.success{color:var(--green)}.error{color:#ff9292}.empty{text-align:center;color:var(--muted);padding:24px 10px;font-size:13px}
 </style>
 </head>
@@ -53,6 +53,9 @@ input[type=file]{display:none}.bank-value{font-size:16px;font-weight:850;letter-
 <div class="card">
 <div class="eyebrow">ВАШ ЗАКАЗ</div><div class="name">Codex GPT-6.2</div>
 <div class="total"><span id="checkoutQty">5 шт.</span><strong id="checkoutTotal">750 ₽</strong></div>
+<div class="promo-row"><input id="promoInput" type="text" maxlength="32" placeholder="Промокод"><button id="applyPromo">Применить</button></div>
+<div id="promoMessage" class="promo-message"></div>
+<div id="discountLine" class="discount-line hidden"><span>🎟 Скидка</span><strong id="discountAmount">−0 ₽</strong></div>
 <div class="section">Способ оплаты</div>
 <div class="methods">
 <button class="method active" data-method="balance">💳 Баланс</button>
@@ -104,7 +107,7 @@ input[type=file]{display:none}.bank-value{font-size:16px;font-weight:850;letter-
 const tg=window.Telegram?.WebApp;
 tg?.ready();tg?.expand();
 const $=s=>document.querySelector(s);
-let quantity=5,method="balance",balance=0,currentOrder=null;
+let quantity=5,method="balance",balance=0,currentOrder=null,promoCode="",promoDiscount=0,promoValidated=false;
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
   ["shop","checkout","payment","orders","profile"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
@@ -133,7 +136,7 @@ async function loadData(){
       const status=document.createElement("span");status.className="status";status.textContent=order.status;
       head.append(id,status);el.append(head);
       const meta=document.createElement("div");meta.className="order-meta";
-      meta.textContent=order.product+" · "+order.quantity+" шт. · "+money(order.total)+" · "+(order.payment_method==="bank"?"Перевод":"Баланс");
+      meta.textContent=order.product+" · "+order.quantity+" шт. · "+money(order.total)+" · "+(order.payment_method==="bank"?"Перевод":"Баланс")+(order.promo_code?" · промокод "+order.promo_code:"");
       el.append(meta);
       if(order.needs_receipt){
         const btn=document.createElement("button");btn.className="secondary";btn.textContent="Загрузить чек";
@@ -163,15 +166,40 @@ document.querySelectorAll(".method").forEach(b=>b.addEventListener("click",()=>{
   $("#confirm").textContent=method==="balance"?"Подтвердить и оплатить":"Создать заказ";
 }));
 $("#continue").addEventListener("click",async()=>{
+  promoCode="";promoDiscount=0;promoValidated=false;
+  $("#promoInput").value="";$("#promoMessage").textContent="";$("#promoMessage").className="promo-message";
+  $("#discountLine").classList.add("hidden");
   $("#checkoutQty").textContent=quantity+" шт.";$("#checkoutTotal").textContent=money(quantity*150);
   $("#balanceInfo").classList.remove("hidden");$("#confirm").textContent="Подтвердить и оплатить";
   show("checkout");await loadData();
 });
 $("#backShop").addEventListener("click",()=>show("shop"));
+$("#applyPromo").addEventListener("click",async()=>{
+  const code=$("#promoInput").value.trim().toUpperCase();
+  const btn=$("#applyPromo");const msg=$("#promoMessage");
+  if(!code){msg.textContent="Введи промокод.";msg.className="promo-message error";return}
+  btn.disabled=true;btn.textContent="Проверка…";msg.textContent="";
+  try{
+    const result=await api("/miniapp/promo",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,code,key:"codex",quantity})});
+    promoCode=result.code;promoDiscount=result.discount;promoValidated=true;
+    $("#checkoutTotal").textContent=money(result.total);
+    $("#discountAmount").textContent="−"+money(result.discount);
+    $("#discountLine").classList.remove("hidden");
+    msg.textContent="✓ Промокод применён: скидка "+result.discount_percent+"%.";
+    msg.className="promo-message success";
+    tg?.HapticFeedback?.notificationOccurred("success");
+  }catch(e){
+    promoCode="";promoDiscount=0;promoValidated=false;
+    $("#checkoutTotal").textContent=money(quantity*150);
+    $("#discountLine").classList.add("hidden");
+    msg.textContent=e.message==="promo_already_used"?"Ты уже использовал этот промокод.":"Промокод недействителен, истёк или закончился лимит.";
+    msg.className="promo-message error";
+  }finally{btn.disabled=false;btn.textContent="Применить"}
+});
 $("#confirm").addEventListener("click",async()=>{
   const btn=$("#confirm");btn.disabled=true;btn.textContent="Обрабатываем…";
   try{
-    const result=await api("/miniapp/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"buy",key:"codex",quantity,method})});
+    const result=await api("/miniapp/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"buy",key:"codex",quantity,method,promo_code:promoValidated?promoCode:""})});
     currentOrder=result.order_id;
     if(method==="balance"){
       balance=result.balance;$("#profileBalance").textContent=money(balance);tg?.HapticFeedback?.notificationOccurred("success");
@@ -183,7 +211,8 @@ $("#confirm").addEventListener("click",async()=>{
       $("#receiptMessage").textContent="";show("payment");
     }
   }catch(e){
-    if(e.message==="insufficient_balance")alert("Недостаточно средств на балансе. Доступно: "+money(balance)+". Стоимость: "+money(quantity*150)+".");
+    if(e.message==="insufficient_balance")alert("Недостаточно средств на балансе. Доступно: "+money(balance)+". Стоимость: "+money(quantity*150-promoDiscount)+".");
+    else if(e.message==="promo_invalid"||e.message==="promo_already_used")alert("Промокод больше нельзя применить. Проверь его и попробуй ещё раз.");
     else alert("Не удалось оформить заказ. Попробуй ещё раз.");
   }finally{btn.disabled=false;btn.textContent=method==="balance"?"Подтвердить и оплатить":"Создать заказ"}
 });
