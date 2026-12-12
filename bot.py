@@ -163,8 +163,18 @@ def admin_keyboard():
                 callback_data="admin_other_orders"
             ),
             InlineKeyboardButton(
+                text="🧾 Чеки",
+                callback_data="admin_receipts"
+            )
+        ],
+        [
+            InlineKeyboardButton(
                 text="📊 Статистика",
                 callback_data="admin_stats"
+            ),
+            InlineKeyboardButton(
+                text="💰 Финансы",
+                callback_data="admin_finance"
             )
         ],
         [
@@ -206,6 +216,16 @@ async def admin_dashboard_text():
             FROM store_orders
             WHERE paid_at IS NOT NULL
         """)
+        pending_receipts = await conn.fetchval("""
+            SELECT COUNT(*) FROM store_orders
+            WHERE status = 'new' AND payment_method = 'bank'
+              AND receipt_file_id IS NOT NULL
+        """)
+        today_revenue = await conn.fetchval("""
+            SELECT COALESCE(SUM(total_amount), 0)
+            FROM store_orders
+            WHERE paid_at >= CURRENT_DATE
+        """)
 
     revenue_text = f"{revenue:,.0f}".replace(",", " ")
 
@@ -218,6 +238,8 @@ async def admin_dashboard_text():
         f"✅ Выполненные: {completed_orders}\n"
         f"📦 Всего заказов: {total_orders}\n"
         f"💰 Получено оплат: {revenue_text} ₽\n"
+        f"🧾 Чеки ожидают проверки: {pending_receipts}\n"
+        f"📅 Выручка сегодня: {int(today_revenue or 0):,}".replace(",", " ") + " ₽\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "Выберите нужный раздел:"
     )
@@ -1928,6 +1950,87 @@ async def admin_stats(callback: CallbackQuery):
         reply_markup=admin_keyboard()
     )
 
+@dp.callback_query(F.data == "admin_receipts")
+async def admin_receipts(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+    await callback.answer()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, user_id, product_name, status, quantity, total_amount
+            FROM store_orders
+            WHERE status = 'new' AND payment_method = 'bank'
+              AND receipt_file_id IS NOT NULL
+            ORDER BY receipt_submitted_at DESC NULLS LAST, id DESC
+            LIMIT 30
+        """)
+    if not rows:
+        await callback.message.edit_text(
+            "🧾 Чеков, ожидающих проверки, нет.",
+            reply_markup=admin_keyboard()
+        )
+        return
+    await render_admin_orders(
+        callback.message, rows, "🧾 Чеки ожидают проверки:"
+    )
+
+
+@dp.callback_query(F.data == "admin_finance")
+async def admin_finance(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Нет доступа.", show_alert=True)
+        return
+    await callback.answer()
+    async with pool.acquire() as conn:
+        total_paid = await conn.fetchval("""
+            SELECT COALESCE(SUM(total_amount), 0)
+            FROM store_orders WHERE paid_at IS NOT NULL
+        """)
+        today_paid = await conn.fetchval("""
+            SELECT COALESCE(SUM(total_amount), 0)
+            FROM store_orders WHERE paid_at >= CURRENT_DATE
+        """)
+        bank_paid = await conn.fetchval("""
+            SELECT COALESCE(SUM(total_amount), 0)
+            FROM store_orders
+            WHERE paid_at IS NOT NULL AND payment_method = 'bank'
+        """)
+        balance_paid = await conn.fetchval("""
+            SELECT COALESCE(SUM(total_amount), 0)
+            FROM store_orders
+            WHERE paid_at IS NOT NULL AND payment_method = 'balance'
+        """)
+        balances_total = await conn.fetchval("""
+            SELECT COALESCE(SUM(balance), 0) FROM user_balances
+        """)
+        users_total = await conn.fetchval("""
+            SELECT COUNT(*) FROM user_balances
+        """)
+        pending_receipts = await conn.fetchval("""
+            SELECT COUNT(*) FROM store_orders
+            WHERE status = 'new' AND payment_method = 'bank'
+              AND receipt_file_id IS NOT NULL
+        """)
+    fmt = lambda value: f"{int(value or 0):,}".replace(",", " ")
+    await callback.message.edit_text(
+        "💰 ФИНАНСЫ DIGITAL AI\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"💵 Всего оплачено: {fmt(total_paid)} ₽\n"
+        f"📅 Сегодня: {fmt(today_paid)} ₽\n"
+        f"🏦 Переводы: {fmt(bank_paid)} ₽\n"
+        f"💳 Оплата балансом: {fmt(balance_paid)} ₽\n"
+        f"👛 Остаток балансов клиентов: {fmt(balances_total)} ₽\n"
+        f"👥 Аккаунтов с балансом: {users_total}\n"
+        f"🧾 Чеков на проверке: {pending_receipts}",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🧾 Проверить чеки", callback_data="admin_receipts")],
+            [InlineKeyboardButton(text="🔄 Обновить", callback_data="admin_finance")],
+            [InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="admin_home")]
+        ])
+    )
+
+
 @dp.callback_query(F.data == "admin_backup")
 async def admin_backup(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
@@ -2837,7 +2940,13 @@ async def miniapp_order_api(request):
             f"📦 Количество: {quantity} шт.\n"
             f"💰 Сумма: {total_amount} ₽\n"
             f"💳 Способ оплаты: Баланс\n"
-            f"📌 Статус: Новый"
+            f"📌 Статус: Новый",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(
+                    text="Открыть заказ",
+                    callback_data=f"admin_order:{order_id}"
+                )]
+            ])
         )
         return web.json_response({
             "ok": True, "method": method, "order_id": order_id,
