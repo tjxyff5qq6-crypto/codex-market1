@@ -222,7 +222,8 @@ def admin_keyboard():
                 callback_data="admin_promos"
             )
         ],
-        [InlineKeyboardButton(text="📈 Аналитика PRO", callback_data="admin_analytics"), InlineKeyboardButton(text="📦 Остатки", callback_data="admin_inventory")]
+        [InlineKeyboardButton(text="📈 Аналитика PRO", callback_data="admin_analytics"), InlineKeyboardButton(text="📦 Остатки", callback_data="admin_inventory")],
+        [InlineKeyboardButton(text="🔔 Центр уведомлений", callback_data="admin_notifications")]
     ])
 
 
@@ -2493,6 +2494,26 @@ async def setting_welcome(callback: CallbackQuery):
     await safe_callback_answer(callback, )
     await callback.message.answer("Отправь новый текст приветствия текстовым сообщением.")
 
+
+@dp.callback_query(F.data == "admin_notifications")
+async def admin_notifications(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    await safe_callback_answer(callback)
+    async with pool.acquire() as conn:
+        orders = await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new'")
+        receipts = await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new' AND payment_method='bank' AND receipt_file_id IS NOT NULL")
+        tickets = await conn.fetchval("SELECT COUNT(*) FROM support_tickets WHERE status='open'")
+    await safe_edit_text(callback.message,
+        "🔔 ЦЕНТР УВЕДОМЛЕНИЙ\n━━━━━━━━━━━━━━━━━━\n"
+        f"Новые заказы: {orders}\nЧеки на проверке: {receipts}\nОбращения поддержки: {tickets}",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📦 Новые заказы", callback_data="admin_new_orders")],
+            [InlineKeyboardButton(text="🧾 Чеки", callback_data="admin_receipts")],
+            [InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="admin_home")]
+        ])
+    )
 
 @dp.callback_query(F.data == "admin_analytics")
 async def admin_analytics(callback: CallbackQuery):
