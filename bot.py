@@ -2676,6 +2676,11 @@ def validate_telegram_init_data(init_data: str):
         if not hmac.compare_digest(calculated_hash, received_hash):
             return None
 
+        auth_date = int(pairs.get("auth_date", "0"))
+        now = int(time.time())
+        if auth_date <= 0 or auth_date > now + 60 or now - auth_date > 86400:
+            return None
+
         user_data = json.loads(pairs.get("user", "{}"))
         user_id = user_data.get("id")
         if not isinstance(user_id, int):
@@ -2731,6 +2736,11 @@ async def miniapp_data_api(request):
         "product": {
             "name": PRODUCTS["codex"]["name"],
             "price": int(PRODUCTS["codex"]["rub_price"])
+        },
+        "bank": {
+            "name": "АЛЬФА БАНК",
+            "card": "XXXX XXXX XXXX XXXX",
+            "recipient": "IVAN IVANOV"
         }
     })
 
