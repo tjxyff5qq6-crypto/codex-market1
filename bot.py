@@ -2718,11 +2718,11 @@ async def miniapp_order_api(request):
     try:
         await bot.send_message(
             user_id,
-            f"📦 ЗАКАЗ CODEX\\n━━━━━━━━━━━━━━━━━━\\n"
-            f"💻 Товар: {item['name']}\\n"
-            f"📦 Количество: {quantity} шт.\\n"
-            f"💰 Цена за штуку: {price} ₽\\n"
-            f"💳 ИТОГО: {total_amount} ₽\\n\\n"
+            f"📦 ЗАКАЗ CODEX\n━━━━━━━━━━━━━━━━━━\n"
+            f"💻 Товар: {item['name']}\n"
+            f"📦 Количество: {quantity} шт.\n"
+            f"💰 Цена за штуку: {price} ₽\n"
+            f"💳 ИТОГО: {total_amount} ₽\n\n"
             "Выбери способ оплаты:",
             reply_markup=keyboard
         )
