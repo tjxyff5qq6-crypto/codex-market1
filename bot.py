@@ -79,7 +79,7 @@ async def fulfill_paid_order(order_id: int):
                 return existing['delivery_status'] == 'sent'
             tokens = await conn.fetch(
                 "SELECT id, token_ciphertext FROM codex_tokens "
-                "WHERE status='available' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1",
+                "WHERE status='available' ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED",
                 int(order['quantity'])
             )
             if len(tokens) < int(order['quantity']):
@@ -329,6 +329,7 @@ def admin_keyboard():
             )
         ],
         [InlineKeyboardButton(text="📈 Аналитика PRO", callback_data="admin_analytics"), InlineKeyboardButton(text="📦 Остатки", callback_data="admin_inventory")],
+        [InlineKeyboardButton(text="🔐 Загрузить токены", callback_data="admin_tokens_import")],
         [InlineKeyboardButton(text="🔔 Центр уведомлений", callback_data="admin_notifications")]
     ])
 
@@ -613,6 +614,11 @@ async def init_db():
                 created_at TIMESTAMPTZ DEFAULT NOW(),
                 delivered_at TIMESTAMPTZ
             )
+        """)
+        await conn.execute("""
+            UPDATE product_inventory SET stock=0
+            WHERE product_key='codex' AND stock=10000
+              AND NOT EXISTS (SELECT 1 FROM codex_tokens)
         """)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS admin_audit_log (
@@ -1388,6 +1394,9 @@ async def balance_pay(callback: CallbackQuery):
             )]
         ])
     )
+
+    await audit_admin_action(user_id, "balance_purchase", f"order_id={order_id}; amount={amount}")
+    await fulfill_paid_order(order_id)
 
     await callback.message.answer(
         f"✅ ОПЛАТА УСПЕШНА!\n"
@@ -2605,7 +2614,11 @@ async def admin_backup(callback: CallbackQuery):
         "reviews",
         "user_balances",
         "balance_transactions",
-        "bot_user_states"
+        "bot_user_states",
+        "codex_tokens",
+        "order_deliveries",
+        "admin_audit_log",
+        "system_health_events"
     ]
 
     backup = {
@@ -2720,12 +2733,37 @@ async def admin_inventory(callback: CallbackQuery):
         f"Остаток Codex: {int(stock or 0)} шт.\nЦена: {price or 150} ₽/шт.\n"
         f"Продажи: {'включены' if str(enabled or 'true').lower() == 'true' else 'приостановлены'}",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔐 Загрузить токены", callback_data="admin_tokens_import")],
             [InlineKeyboardButton(text="✏️ Изменить остаток", callback_data="inventory_set")],
             [InlineKeyboardButton(text="💰 Изменить цену", callback_data="setting_price")],
             [InlineKeyboardButton(text="⏯ Вкл./выкл. продажи", callback_data="setting_sales_toggle")],
             [InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="admin_home")]
         ])
     )
+
+
+@dp.callback_query(F.data == "admin_tokens_import")
+async def admin_tokens_import(callback: CallbackQuery):
+    if callback.from_user.id not in ADMIN_IDS:
+        await safe_callback_answer(callback, "Нет доступа.", show_alert=True)
+        return
+    await set_user_state(callback.from_user.id, "admin_token_import")
+    await safe_callback_answer(callback)
+    await callback.message.answer(
+        "🔐 Отправь токены одним сообщением: один токен на строку.\n"
+        "Максимум 100 токенов за раз. Текст будет зашифрован при сохранении и не будет показан в ответе.\n"
+        "Для отмены напиши /cancel_tokens."
+    )
+
+
+@dp.message(Command("cancel_tokens"))
+async def cancel_tokens_import(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    state = await get_user_state(message.from_user.id)
+    if state and state["state_key"] == "admin_token_import":
+        await clear_user_state(message.from_user.id)
+    await message.answer("Загрузка токенов отменена.")
 
 
 @dp.callback_query(F.data == "inventory_set")
@@ -2859,6 +2897,8 @@ async def receipt_approve(callback: CallbackQuery):
 
     await callback.message.edit_reply_markup(reply_markup=None)
     await callback.message.answer(f"✅ Оплата заказа №{order_id} подтверждена.")
+    await audit_admin_action(callback.from_user.id, "receipt_approved", f"order_id={order_id}")
+    await fulfill_paid_order(order_id)
 
 
 @dp.callback_query(F.data.startswith("receipt_reject:"))
@@ -3211,6 +3251,43 @@ async def handle_text(message: Message):
 
     
     user_state = await get_user_state(user_id)
+
+    if user_id in ADMIN_IDS and user_state and user_state["state_key"] == "admin_token_import":
+        raw_lines = [line.strip() for line in text_value.splitlines() if line.strip()]
+        if not raw_lines or len(raw_lines) > 100 or any(len(token) > 4096 for token in raw_lines):
+            await message.answer("Отправь от 1 до 100 токенов, каждый на отдельной строке. Для отмены /cancel_tokens.")
+            return
+        try:
+            cipher = token_cipher()
+        except Exception:
+            logging.exception("Token encryption is not configured")
+            await message.answer("Шифрование не настроено. Проверь TOKEN_ENCRYPTION_KEY в Render.")
+            return
+        inserted = 0
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                for token in raw_lines:
+                    fingerprint = hashlib.sha256(token.encode("utf-8")).hexdigest()
+                    result = await conn.fetchval(
+                        "INSERT INTO codex_tokens (token_ciphertext, token_fingerprint) "
+                        "VALUES ($1, $2) ON CONFLICT (token_fingerprint) DO NOTHING RETURNING id",
+                        cipher.encrypt(token.encode("utf-8")).decode("ascii"), fingerprint
+                    )
+                    if result:
+                        inserted += 1
+                if inserted:
+                    await conn.execute(
+                        "UPDATE product_inventory SET stock=stock+$1, updated_at=NOW() WHERE product_key='codex'",
+                        inserted
+                    )
+        await clear_user_state(user_id)
+        await audit_admin_action(user_id, "codex_tokens_import", f"added={inserted}; duplicates={len(raw_lines)-inserted}")
+        await message.answer(f"✅ Добавлено токенов: {inserted}. Дубликатов пропущено: {len(raw_lines)-inserted}. Значения токенов не сохранены в открытом виде.")
+        async with pool.acquire() as conn:
+            pending = await conn.fetch("SELECT id FROM store_orders WHERE paid_at IS NOT NULL AND product_key='codex' AND status IN ('paid','processing','new') AND id NOT IN (SELECT order_id FROM order_deliveries) ORDER BY id LIMIT 20")
+        for order in pending:
+            await fulfill_paid_order(int(order["id"]))
+        return
 
     if user_id in ADMIN_IDS and user_state and user_state["state_key"] == "admin_inventory_set":
         raw = text_value.strip()
@@ -3796,6 +3873,7 @@ async def miniapp_order_api(request):
                 [InlineKeyboardButton(text="Открыть заказ", callback_data=f"admin_order:{order_id}")]
             ])
         )
+        await fulfill_paid_order(order_id)
         return web.json_response({
             "ok": True, "method": method, "order_id": order_id,
             "balance": int(new_balance), "subtotal": subtotal,
@@ -3939,7 +4017,17 @@ async def miniapp_receipt_api(request):
 
 
 async def health(request):
-    return web.Response(text="Digital Store AI is running")
+    return web.Response(text="DIGITAL AI is running")
+
+
+async def health_check(request):
+    try:
+        async with pool.acquire() as conn:
+            await conn.fetchval("SELECT 1")
+        return web.json_response({"ok": True, "database": "connected", "service": "DIGITAL AI"})
+    except Exception:
+        logging.exception("Health check failed")
+        return web.json_response({"ok": False, "database": "unavailable"}, status=503)
 
 
 async def on_startup(app):
@@ -3996,6 +4084,7 @@ async def telegram_webhook(request):
 
 app = web.Application(client_max_size=12 * 1024 * 1024)
 app.router.add_get("/", health)
+app.router.add_get("/health", health_check)
 app.router.add_get("/miniapp/data", miniapp_data_api)
 app.router.add_post("/miniapp/promo", miniapp_promo_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
