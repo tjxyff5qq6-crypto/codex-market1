@@ -862,7 +862,13 @@ async def balance_pay(callback: CallbackQuery):
         f"📦 Количество: {quantity} шт.\n"
         f"💰 Сумма: {amount} ₽\n"
         f"💳 Способ оплаты: Баланс\n"
-        f"📌 Статус: Новый"
+        f"📌 Статус: Новый",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(
+                text="Открыть заказ",
+                callback_data=f"admin_order:{order_id}"
+            )]
+        ])
     )
 
     await callback.message.answer(
