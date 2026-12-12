@@ -641,9 +641,11 @@ async def init_db():
             CREATE TABLE IF NOT EXISTS support_tickets (
                 id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
                 message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+                priority BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
+        await conn.execute("ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS priority BOOLEAN NOT NULL DEFAULT FALSE")
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS codex_tokens (
                 id BIGSERIAL PRIMARY KEY,
@@ -2778,9 +2780,10 @@ async def admin_notifications(callback: CallbackQuery):
         orders = await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new'")
         receipts = await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new' AND payment_method='bank' AND receipt_file_id IS NOT NULL")
         tickets = await conn.fetchval("SELECT COUNT(*) FROM support_tickets WHERE status='open'")
+        vip_tickets = await conn.fetchval("SELECT COUNT(*) FROM support_tickets WHERE status='open' AND priority=TRUE")
     await safe_edit_text(callback.message,
         "🔔 ЦЕНТР УВЕДОМЛЕНИЙ\n━━━━━━━━━━━━━━━━━━\n"
-        f"Новые заказы: {orders}\nЧеки на проверке: {receipts}\nОбращения поддержки: {tickets}",
+        f"Новые заказы: {orders}\nЧеки на проверке: {receipts}\nОбращения поддержки: {tickets} (VIP-приоритет: {vip_tickets})",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📦 Новые заказы", callback_data="admin_new_orders")],
             [InlineKeyboardButton(text="🧾 Чеки", callback_data="admin_receipts")],
@@ -3883,7 +3886,7 @@ async def miniapp_data_api(request):
         """, user_id)
         case_stock = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
         paid_case_enabled = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='paid_case_enabled'")
-        support_rows = await conn.fetch("SELECT id, message, status FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5", user_id)
+        support_rows = await conn.fetch("SELECT id, message, status, priority FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5", user_id)
         await conn.execute("""
             INSERT INTO user_balances (user_id)
             VALUES ($1)
@@ -3963,7 +3966,7 @@ async def miniapp_data_api(request):
                 "created_at": row["created_at"].isoformat() if row["created_at"] else None
             } for row in case_rows]
         },
-        "support_tickets": [{"id": row["id"], "message": row["message"], "status": row["status"]} for row in support_rows],
+        "support_tickets": [{"id": row["id"], "message": row["message"], "status": row["status"], "priority": row["priority"]} for row in support_rows],
         "bank": {
             "name": "АЛЬФА БАНК",
             "card": "XXXX XXXX XXXX XXXX",
@@ -4448,11 +4451,19 @@ async def miniapp_support_api(request):
     if not isinstance(message_text, str) or not message_text.strip() or len(message_text.strip()) > 1500:
         return web.json_response({"ok": False, "error": "invalid_message"}, status=400)
     async with pool.acquire() as conn:
-        ticket_id = await conn.fetchval("INSERT INTO support_tickets (user_id, message) VALUES ($1, $2) RETURNING id", user_id, message_text.strip())
-    await add_user_notification(user_id, "💬 Обращение отправлено", f"Обращение №{ticket_id} передано поддержке.")
+        vip_priority = bool(await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM user_profiles WHERE user_id=$1 AND vip_until > NOW())",
+            user_id
+        ))
+        ticket_id = await conn.fetchval(
+            "INSERT INTO support_tickets (user_id, message, priority) VALUES ($1, $2, $3) RETURNING id",
+            user_id, message_text.strip(), vip_priority
+        )
+    priority_label = "⭐ VIP-ПРИОРИТЕТ" if vip_priority else "Обычная очередь"
+    await add_user_notification(user_id, "💬 Обращение отправлено", f"Обращение №{ticket_id} передано поддержке. {priority_label}.")
     for admin_id in ADMIN_IDS:
         try:
-            admin_message = await bot.send_message(admin_id, f"💬 НОВОЕ ОБРАЩЕНИЕ №{ticket_id}\nПокупатель: {user_id}\n\n{message_text.strip()}\n\nОтветь на это сообщение, чтобы написать покупателю.")
+            admin_message = await bot.send_message(admin_id, f"{'⭐ VIP-ПРИОРИТЕТ · ' if vip_priority else ''}💬 НОВОЕ ОБРАЩЕНИЕ №{ticket_id}\nПокупатель: {user_id}\n\n{message_text.strip()}\n\nОтветь на это сообщение, чтобы написать покупателю.")
             async with pool.acquire() as conn:
                 await conn.execute("INSERT INTO support_message_links (admin_message_id, user_id) VALUES ($1, $2) ON CONFLICT (admin_message_id) DO UPDATE SET user_id=EXCLUDED.user_id", admin_message.message_id, user_id)
         except Exception:
