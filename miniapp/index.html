@@ -49,9 +49,9 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div id="adminTokenImport" class="card hidden">
 <div class="eyebrow">ADMIN · ЗАЩИЩЁННЫЙ ИМПОРТ</div>
 <div class="section">Загрузка токенов Codex</div>
-<p class="note">Выбери UTF-8 TXT-файл: один токен на строку, до 100 токенов. Проверка не сохраняет токены и не запускает выдачу заказов.</p>
+<p class="note">Выбери UTF-8 TXT-файл: один токен на строку, до 100 токенов. Токены будут зашифрованы и добавлены в рабочий склад. Оплаченные ожидающие заказы могут быть выданы автоматически.</p>
 <input id="tokenFile" type="file" accept=".txt,text/plain" style="width:100%;margin:10px 0;color:var(--muted)">
-<button class="cta" id="uploadTokens">Проверить TXT-файл безопасно</button>
+<button class="cta" id="uploadTokens">Загрузить токены и обработать заказы</button>
 <div id="tokenImportResult" class="note"></div>
 </div>
 </section>
@@ -209,8 +209,8 @@ $("#uploadTokens").addEventListener("click",async()=>{
   const form=new FormData();form.append("file",file,file.name);
   button.disabled=true;result.textContent="Загружаем и шифруем…";
   try{
-    const data=await api("/miniapp/tokens/import?dryRun=1",{method:"POST",body:form});
-    result.textContent="Проверка завершена. Новых токенов: "+data.new_tokens+". Дубликатов: "+data.duplicates+". Ничего не импортировано.";
+    const data=await api("/miniapp/tokens/import",{method:"POST",body:form});
+    result.textContent="Импорт завершён. Добавлено: "+data.added+". Дубликатов: "+data.duplicates+". Доступно на складе: "+data.available+". Повторно обработано заказов: "+data.retried_orders+".;
     $("#tokenFile").value="";await loadData();
   }catch(e){result.textContent="Не удалось загрузить файл: "+e.message;}
   finally{button.disabled=false;}
