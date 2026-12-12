@@ -77,26 +77,40 @@ async def fulfill_paid_order(order_id: int):
             )
             if existing:
                 return existing['delivery_status'] == 'sent'
-            tokens = await conn.fetch(
+            required = int(order['quantity'])
+            # Reuse tokens reserved by an earlier interrupted attempt.
+            reserved = await conn.fetch(
                 "SELECT id, token_ciphertext FROM codex_tokens "
-                "WHERE status='available' ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED",
-                int(order['quantity'])
+                "WHERE reserved_order_id=$1 AND status='delivered' ORDER BY id FOR UPDATE",
+                order_id
             )
-            if len(tokens) < int(order['quantity']):
+            remaining = max(0, required - len(reserved))
+            available = []
+            if remaining:
+                available = await conn.fetch(
+                    "SELECT id, token_ciphertext FROM codex_tokens "
+                    "WHERE status='available' ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED",
+                    remaining
+                )
+            tokens = list(reserved) + list(available)
+            if len(tokens) < required:
                 shortage = True
                 await conn.execute(
                     "UPDATE store_orders SET status='processing', updated_at=NOW() WHERE id=$1",
                     order_id
                 )
             else:
+                tokens = tokens[:required]
                 cipher = token_cipher()
                 values = [cipher.decrypt(row['token_ciphertext'].encode()).decode() for row in tokens]
                 payload = "\n".join(values)
                 user_id = int(order['user_id'])
-                await conn.execute(
-                    "UPDATE codex_tokens SET status='delivered', reserved_order_id=$1, delivered_at=NOW() "
-                    "WHERE id = ANY($2::bigint[])", order_id, [int(row['id']) for row in tokens]
-                )
+                if available:
+                    await conn.execute(
+                        "UPDATE codex_tokens SET status='delivered', reserved_order_id=$1, delivered_at=NOW() "
+                        "WHERE id = ANY($2::bigint[]) AND status='available'",
+                        order_id, [int(row['id']) for row in available[:remaining]]
+                    )
                 encrypted_payload = cipher.encrypt(payload.encode()).decode()
                 await conn.execute(
                     "INSERT INTO order_deliveries (order_id, user_id, encrypted_payload, delivery_status) "
@@ -603,6 +617,15 @@ async def init_db():
                 created_at TIMESTAMPTZ DEFAULT NOW(),
                 delivered_at TIMESTAMPTZ
             )
+        """)
+        # One order can contain multiple tokens; the old UNIQUE constraint was incorrect.
+        await conn.execute("""
+            ALTER TABLE codex_tokens
+            DROP CONSTRAINT IF EXISTS codex_tokens_reserved_order_id_key
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_codex_tokens_reserved_order_id
+            ON codex_tokens(reserved_order_id)
         """)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS order_deliveries (
@@ -3957,14 +3980,20 @@ async def miniapp_tokens_import_api(request):
             "AND id NOT IN (SELECT order_id FROM order_deliveries) ORDER BY id LIMIT 50"
         )
     retried = 0
+    retry_errors = 0
     for order in pending:
-        if await fulfill_paid_order(int(order["id"])):
-            retried += 1
+        try:
+            if await fulfill_paid_order(int(order["id"])):
+                retried += 1
+        except Exception:
+            retry_errors += 1
+            logging.exception("Token import: fulfillment retry failed for order %s", order["id"])
     async with pool.acquire() as conn:
         available = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
     return web.json_response({
         "ok": True, "added": inserted, "duplicates": len(raw_lines)-inserted,
-        "available": int(available or 0), "retried_orders": retried
+        "available": int(available or 0), "retried_orders": retried,
+        "retry_errors": retry_errors
     })
 
 
