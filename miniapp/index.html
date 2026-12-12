@@ -88,6 +88,11 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="total"><span id="checkoutQty">5 шт.</span><strong id="checkoutTotal">750 ₽</strong></div>
 <div class="promo-row"><input id="promoInput" type="text" maxlength="32" placeholder="Промокод"><button id="applyPromo">Применить</button></div>
 <div id="promoMessage" class="promo-message"></div>
+<div id="pointsRow" style="margin:12px 0">
+ <div class="field-label">БОНУСНЫЕ БАЛЛЫ · ДОСТУПНО: <span id="pointsAvailable">0</span></div>
+ <input id="pointsToUse" type="number" min="0" step="1" inputmode="numeric" placeholder="Сколько баллов списать (от 100)" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0">
+ <div id="pointsMessage" class="note">Можно списать от 100 баллов при оплате с баланса. 1 балл = 1 ₽.</div>
+</div>
 <div id="discountLine" class="discount-line hidden"><span>🎟 Скидка</span><strong id="discountAmount">−0 ₽</strong></div>
 <div class="section">Способ оплаты</div>
 <div class="methods">
@@ -215,12 +220,13 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 const tg=window.Telegram?.WebApp;
 tg?.ready();tg?.expand();
 const $=s=>document.querySelector(s);
-let quantity=5,method="balance",balance=0,currentOrder=null,promoCode="",promoDiscount=0,promoValidated=false,unitPrice=150,storeOpen=true,availableStock=10000;
+let quantity=5,method="balance",balance=0,pointsAvailable=0,currentOrder=null,promoCode="",promoDiscount=0,promoValidated=false,unitPrice=150,storeOpen=true,availableStock=10000;
 let checkoutIdempotencyKey=null;
 let activeSupportTicket=null;
 let activePage="shop";
 let lastSupportMessageId=0;
 function makeIdempotencyKey(){return window.crypto?.randomUUID?window.crypto.randomUUID():(Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));}
+function updateCheckoutTotal(){const base=Math.max(0,quantity*unitPrice-promoDiscount);let use=method==="balance"?Number($("#pointsToUse")?.value||0):0;if(!Number.isSafeInteger(use)||use<0)use=0;$("#checkoutTotal").textContent=money(Math.max(0,base-use));$("#pointsMessage").textContent=use>0?"Будет списано "+use+" баллов. К оплате останется "+money(Math.max(0,base-use))+".":"Можно списать от 100 баллов при оплате с баланса. 1 балл = 1 ₽."}
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
   activePage=page;
@@ -248,6 +254,8 @@ async function loadData(){
     $("#adminBalanceCredit").classList.toggle("hidden",!data.is_admin);
      $("#adminBroadcast").classList.toggle("hidden",!data.is_admin);
     balance=data.balance;
+    pointsAvailable=Number(data.loyalty_points||0);
+    $("#pointsAvailable").textContent=pointsAvailable.toLocaleString("ru-RU");
     if(data.product){
       unitPrice=Number(data.product.price||150);
       availableStock=Number(data.product.stock||0);
@@ -401,6 +409,9 @@ document.querySelectorAll("#qty button").forEach(b=>b.addEventListener("click",(
 document.querySelectorAll(".method").forEach(b=>b.addEventListener("click",()=>{
   method=b.dataset.method;document.querySelectorAll(".method").forEach(x=>x.classList.toggle("active",x===b));
   $("#balanceInfo").classList.toggle("hidden",method!=="balance");
+  $("#pointsRow").classList.toggle("hidden",method!=="balance");
+  if(method!=="balance")$("#pointsToUse").value="";
+  updateCheckoutTotal();
   $("#confirm").textContent=method==="balance"?"Подтвердить и оплатить":"Создать заказ";
 }));
 $("#continue").addEventListener("click",async()=>{
@@ -424,6 +435,7 @@ $("#applyPromo").addEventListener("click",async()=>{
     $("#checkoutTotal").textContent=money(result.total);
     $("#discountAmount").textContent="−"+money(result.discount);
     $("#discountLine").classList.remove("hidden");
+    updateCheckoutTotal();
     msg.textContent="✓ Промокод применён: скидка "+result.discount_percent+"%.";
     msg.className="promo-message success";
     tg?.HapticFeedback?.notificationOccurred("success");
@@ -435,14 +447,17 @@ $("#applyPromo").addEventListener("click",async()=>{
     msg.className="promo-message error";
   }finally{btn.disabled=false;btn.textContent="Применить"}
 });
+$("#pointsToUse").addEventListener("input",updateCheckoutTotal);
 $("#confirm").addEventListener("click",async()=>{
+  const points_to_use=method==="balance"?Number($("#pointsToUse").value||0):0;
+  if(points_to_use&&(!Number.isSafeInteger(points_to_use)||points_to_use<100||points_to_use>pointsAvailable)){alert("Можно списать от 100 баллов, но не больше доступного количества.");return;}
   const btn=$("#confirm");btn.disabled=true;btn.textContent="Обрабатываем…";
   try{
-    const result=await api("/miniapp/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"buy",key:"codex",quantity,method,promo_code:promoValidated?promoCode:"",idempotency_key:checkoutIdempotencyKey})});
+    const result=await api("/miniapp/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"buy",key:"codex",quantity,method,promo_code:promoValidated?promoCode:"",points_to_use,idempotency_key:checkoutIdempotencyKey})});
     currentOrder=result.order_id;
     checkoutIdempotencyKey=null;
     if(method==="balance"){
-      balance=result.balance;$("#profileBalance").textContent=money(balance);tg?.HapticFeedback?.notificationOccurred("success");
+      balance=result.balance;pointsAvailable=Math.max(0,pointsAvailable-points_to_use);$("#profileBalance").textContent=money(balance);tg?.HapticFeedback?.notificationOccurred("success");
       alert("Оплата прошла успешно! Заказ №"+result.order_id+" создан.");
       show("orders");
     }else{
@@ -451,7 +466,9 @@ $("#confirm").addEventListener("click",async()=>{
       $("#receiptMessage").textContent="";show("payment");
     }
   }catch(e){
-    if(e.message==="insufficient_balance")alert("Недостаточно средств на балансе. Доступно: "+money(balance)+". Стоимость: "+money(quantity*unitPrice-promoDiscount)+".");
+    if(e.message==="insufficient_balance")alert("Недостаточно средств на балансе. Доступно: "+money(balance)+". Стоимость: "+money(quantity*unitPrice-promoDiscount-Number($("#pointsToUse").value||0))+".");
+    else if(e.message==="insufficient_points")alert("Недостаточно бонусных баллов. Обнови профиль и проверь остаток.");
+    else if(e.message==="invalid_points")alert("Для списания нужно не менее 100 баллов, и баллы доступны только при оплате с баланса.");
     else if(e.message==="promo_invalid"||e.message==="promo_already_used")alert("Промокод больше нельзя применить. Проверь его и попробуй ещё раз.");
     else alert("Не удалось оформить заказ. Попробуй ещё раз.");
   }finally{btn.disabled=false;btn.textContent=method==="balance"?"Подтвердить и оплатить":"Создать заказ"}
