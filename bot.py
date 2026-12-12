@@ -1962,25 +1962,53 @@ async def admin_receipts(callback: CallbackQuery):
     if callback.from_user.id not in ADMIN_IDS:
         await callback.answer("Нет доступа.", show_alert=True)
         return
-    await callback.answer()
-    async with pool.acquire() as conn:
-        rows = await conn.fetch("""
-            SELECT id, user_id, product_name, status, quantity, total_amount
-            FROM store_orders
-            WHERE status = 'new' AND payment_method = 'bank'
-              AND receipt_file_id IS NOT NULL
-            ORDER BY receipt_submitted_at DESC NULLS LAST, id DESC
-            LIMIT 30
-        """)
-    if not rows:
-        await callback.message.edit_text(
-            "🧾 Чеков, ожидающих проверки, нет.",
-            reply_markup=admin_keyboard()
-        )
-        return
-    await render_admin_orders(
-        callback.message, rows, "🧾 Чеки ожидают проверки:"
+
+    # Сразу закрываем индикатор загрузки Telegram, затем выполняем запрос.
+    await callback.answer("Загружаю чеки...")
+    logging.info(
+        "Admin receipts opened by admin_id=%s",
+        callback.from_user.id
     )
+
+    try:
+        async with pool.acquire(timeout=8) as conn:
+            rows = await asyncio.wait_for(
+                conn.fetch("""
+                    SELECT id, user_id, product_name, status, quantity, total_amount
+                    FROM store_orders
+                    WHERE status = 'new'
+                      AND payment_method = 'bank'
+                      AND receipt_file_id IS NOT NULL
+                    ORDER BY id DESC
+                    LIMIT 30
+                """),
+                timeout=10
+            )
+
+        if not rows:
+            await callback.message.edit_text(
+                "🧾 Чеков, ожидающих проверки, нет.",
+                reply_markup=admin_keyboard()
+            )
+            return
+
+        await render_admin_orders(
+            callback.message,
+            rows,
+            f"🧾 Чеки ожидают проверки: {len(rows)}"
+        )
+
+    except asyncio.TimeoutError:
+        logging.exception("Timeout while loading admin receipts")
+        await callback.message.answer(
+            "⏳ База данных отвечает слишком долго. Попробуй обновить раздел через несколько секунд."
+        )
+    except Exception:
+        logging.exception("Failed to load admin receipts")
+        await callback.message.answer(
+            "❌ Не удалось загрузить чеки. Ошибка записана в журнал Render. "
+            "Проверь последние логи сервиса."
+        )
 
 
 @dp.callback_query(F.data == "admin_finance")
