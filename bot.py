@@ -8,6 +8,7 @@ import json
 import hmac
 import hashlib
 import base64
+from cryptography.fernet import Fernet, InvalidToken
 from urllib.parse import parse_qsl
 
 
@@ -40,6 +41,111 @@ PORT = int(os.getenv("PORT", "10000"))
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
 pool = None
+
+
+def token_cipher():
+    secret = os.getenv('TOKEN_ENCRYPTION_KEY', '')
+    if not secret:
+        raise RuntimeError('TOKEN_ENCRYPTION_KEY is not configured')
+    derived = base64.urlsafe_b64encode(hashlib.sha256(secret.encode('utf-8')).digest())
+    return Fernet(derived)
+
+
+async def audit_admin_action(admin_id: int, action: str, details: str = ''):
+    async with pool.acquire() as conn:
+        await conn.execute(
+            'INSERT INTO admin_audit_log (admin_id, action, details) VALUES ($1, $2, $3)',
+            admin_id, action[:100], details[:1000]
+        )
+
+
+async def fulfill_paid_order(order_id: int):
+    """Allocate encrypted stock once; never allocate tokens twice for one order."""
+    payload = None
+    user_id = None
+    shortage = False
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            order = await conn.fetchrow(
+                "SELECT id, user_id, product_key, product_name, quantity, paid_at, status "
+                "FROM store_orders WHERE id=$1 FOR UPDATE", order_id
+            )
+            if not order or not order['paid_at'] or order['product_key'] != 'codex':
+                return False
+            existing = await conn.fetchrow(
+                "SELECT delivery_status FROM order_deliveries WHERE order_id=$1", order_id
+            )
+            if existing:
+                return existing['delivery_status'] == 'sent'
+            tokens = await conn.fetch(
+                "SELECT id, token_ciphertext FROM codex_tokens "
+                "WHERE status='available' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1",
+                int(order['quantity'])
+            )
+            if len(tokens) < int(order['quantity']):
+                shortage = True
+                await conn.execute(
+                    "UPDATE store_orders SET status='processing', updated_at=NOW() WHERE id=$1",
+                    order_id
+                )
+            else:
+                cipher = token_cipher()
+                values = [cipher.decrypt(row['token_ciphertext'].encode()).decode() for row in tokens]
+                payload = "\n".join(values)
+                user_id = int(order['user_id'])
+                await conn.execute(
+                    "UPDATE codex_tokens SET status='delivered', reserved_order_id=$1, delivered_at=NOW() "
+                    "WHERE id = ANY($2::bigint[])", order_id, [int(row['id']) for row in tokens]
+                )
+                encrypted_payload = cipher.encrypt(payload.encode()).decode()
+                await conn.execute(
+                    "INSERT INTO order_deliveries (order_id, user_id, encrypted_payload, delivery_status) "
+                    "VALUES ($1, $2, $3, 'sending')", order_id, user_id, encrypted_payload
+                )
+    if shortage:
+        await notify_admins(
+            f'⚠️ Недостаточно токенов для автовыдачи заказа №{order_id}. '
+            'Заказ оплачен и ожидает пополнения склада.'
+        )
+        return False
+    try:
+        await bot.send_message(
+            user_id,
+            f'✅ Оплата подтверждена. Токены Codex для заказа №{order_id}:\n\n'
+            f'<code>{payload}</code>',
+            parse_mode='HTML'
+        )
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    "UPDATE order_deliveries SET delivery_status='sent', delivered_at=NOW() WHERE order_id=$1",
+                    order_id
+                )
+                await conn.execute(
+                    "UPDATE store_orders SET status='ready', delivery_note='Автоматическая выдача выполнена', updated_at=NOW() WHERE id=$1",
+                    order_id
+                )
+                await conn.execute(
+                    "INSERT INTO store_order_status_history (order_id, status) VALUES ($1, 'ready')",
+                    order_id
+                )
+                await conn.execute(
+                    "INSERT INTO user_notifications (user_id, title, body) VALUES ($1, $2, $3)",
+                    user_id, '✅ Токены выданы', f'Токены по заказу №{order_id} отправлены в Telegram.'
+                )
+        return True
+    except Exception:
+        logging.exception('Codex auto-delivery failed for order %s', order_id)
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE order_deliveries SET delivery_status='failed' WHERE order_id=$1",
+                order_id
+            )
+        await notify_admins(
+            f'⚠️ Не удалось отправить токены по заказу №{order_id}. '
+            'Выдача сохранена в зашифрованном виде; требуется проверка администратора.'
+        )
+        return False
 
 
 async def safe_callback_answer(callback: CallbackQuery, *args, **kwargs):
@@ -482,6 +588,43 @@ async def init_db():
             CREATE TABLE IF NOT EXISTS support_tickets (
                 id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
                 message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS codex_tokens (
+                id BIGSERIAL PRIMARY KEY,
+                token_ciphertext TEXT NOT NULL,
+                token_fingerprint TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL DEFAULT 'available'
+                    CHECK (status IN ('available','delivered')),
+                reserved_order_id BIGINT UNIQUE REFERENCES store_orders(id),
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                delivered_at TIMESTAMPTZ
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS order_deliveries (
+                order_id BIGINT PRIMARY KEY REFERENCES store_orders(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL,
+                encrypted_payload TEXT NOT NULL,
+                delivery_status TEXT NOT NULL DEFAULT 'sending'
+                    CHECK (delivery_status IN ('sending','sent','failed')),
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                delivered_at TIMESTAMPTZ
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS admin_audit_log (
+                id BIGSERIAL PRIMARY KEY, admin_id BIGINT NOT NULL,
+                action TEXT NOT NULL, details TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS system_health_events (
+                id BIGSERIAL PRIMARY KEY, component TEXT NOT NULL,
+                status TEXT NOT NULL, details TEXT,
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
