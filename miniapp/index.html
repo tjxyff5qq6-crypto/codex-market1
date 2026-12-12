@@ -209,7 +209,7 @@ $("#uploadTokens").addEventListener("click",async()=>{
   const form=new FormData();form.append("file",file,file.name);
   button.disabled=true;result.textContent="Загружаем и шифруем…";
   try{
-    const data=await api("/miniapp/tokens/import",{method:"POST",body:form});
+    const data=await api("/miniapp/tokens/import?dryRun=1",{method:"POST",body:form});
     result.textContent="Готово. Добавлено: "+data.added+" · Дубликатов: "+data.duplicates+" · Свободно: "+data.available+" · Повторно обработано заказов: "+data.retried_orders+".";
     $("#tokenFile").value="";await loadData();
   }catch(e){result.textContent="Не удалось загрузить файл: "+e.message;}
