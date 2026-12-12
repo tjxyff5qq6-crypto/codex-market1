@@ -46,6 +46,14 @@ input[type=file]{display:none}.bank-value{font-size:16px;font-weight:850;letter-
 <button class="cta" id="continue">Перейти к оплате</button>
 </div>
 <p class="note">Оплата с внутреннего баланса или банковским переводом. Все заказы сохраняются в личном кабинете.</p>
+<div id="adminTokenImport" class="card hidden">
+<div class="eyebrow">ADMIN · ЗАЩИЩЁННЫЙ ИМПОРТ</div>
+<div class="section">Загрузка токенов Codex</div>
+<p class="note">Выбери UTF-8 TXT-файл: один токен на строку, до 100 токенов. Файл передаётся по HTTPS прямо серверу; токены шифруются перед записью в базу и не отправляются сообщением в Telegram.</p>
+<input id="tokenFile" type="file" accept=".txt,text/plain" style="width:100%;margin:10px 0;color:var(--muted)">
+<button class="cta" id="uploadTokens">Загрузить и проверить ожидающие заказы</button>
+<div id="tokenImportResult" class="note"></div>
+</div>
 </section>
 
 <section id="checkout" class="hidden">
@@ -147,6 +155,7 @@ async function api(path,options={}){
 async function loadData(){
   try{
     const data=await api("/miniapp/data");
+    $("#adminTokenImport").classList.toggle("hidden",!data.is_admin);
     balance=data.balance;
     if(data.product){
       unitPrice=Number(data.product.price||150);
@@ -193,6 +202,20 @@ async function loadData(){
     });
   }catch(e){$("#ordersList").textContent="Не удалось загрузить данные. Открой приложение заново."}
 }
+$("#uploadTokens").addEventListener("click",async()=>{
+  const file=$("#tokenFile").files?.[0],button=$("#uploadTokens"),result=$("#tokenImportResult");
+  if(!file){result.textContent="Сначала выбери TXT-файл.";return;}
+  if(!file.name.toLowerCase().endsWith(".txt")||file.size>256*1024){result.textContent="Нужен TXT-файл размером не более 256 КБ.";return;}
+  const form=new FormData();form.append("file",file,file.name);
+  button.disabled=true;result.textContent="Загружаем и шифруем…";
+  try{
+    const data=await api("/miniapp/tokens/import",{method:"POST",body:form});
+    result.textContent="Готово. Добавлено: "+data.added+" · Дубликатов: "+data.duplicates+" · Свободно: "+data.available+" · Повторно обработано заказов: "+data.retried_orders+".";
+    $("#tokenFile").value="";await loadData();
+  }catch(e){result.textContent="Не удалось загрузить файл: "+e.message;}
+  finally{button.disabled=false;}
+});
+
 document.querySelectorAll("#qty button").forEach(b=>b.addEventListener("click",()=>{
   quantity=Number(b.dataset.q);
   document.querySelectorAll("#qty button").forEach(x=>x.classList.toggle("active",x===b));
