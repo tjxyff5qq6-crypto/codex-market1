@@ -277,8 +277,8 @@ async function loadData(){
      $("#loyaltyPoints").textContent=Number(data.loyalty_points||0).toLocaleString("ru-RU")+" баллов";
      $("#loyaltyLifetime").textContent="Всего заработано: "+Number(data.loyalty_lifetime||0).toLocaleString("ru-RU")+" баллов.";
      const achievements=$("#achievementsList");achievements.replaceChildren();
-     const achievementNames={first_order:"Первая покупка",five_orders:"Постоянный покупатель",ten_orders:"Верный клиент",spent_5000:"Покупки на 5 000 ₽"};
-     const achievementRewards={first_order:25,five_orders:50,ten_orders:100,spent_5000:100};
+     const achievementNames={first_order:"Первая покупка",first_review:"Первый отзыв",five_orders:"Постоянный покупатель",ten_orders:"Верный клиент",spent_5000:"Покупки на 5 000 ₽"};
+     const achievementRewards={first_order:25,first_review:25,five_orders:50,ten_orders:100,spent_5000:100};
      const unlocked=new Map((data.achievements||[]).map(a=>[a.key,a]));
      Object.keys(achievementNames).forEach(key=>{
        const line=document.createElement("div");line.className="order";
