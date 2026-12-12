@@ -161,7 +161,6 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <button class="cta" id="openPaidCase">Получить PREMIUM за 300 ₽</button>
 <div id="paidCaseResult" class="note"></div>
 </div>
-<div class="card"><div class="section">Мой VIP</div><div id="vipStatus" class="note">Проверяем статус…</div></div>
 <div id="adminPaidCaseControl" class="card hidden">
 <div class="eyebrow">ADMIN · НАСТРОЙКИ КЕЙСОВ</div>
 <div class="section">Управление DIGITAL AI PREMIUM</div>
@@ -269,7 +268,6 @@ async function loadData(){
       $("#openDailyCase").textContent=data.cases.daily_available?"Открыть бесплатно":"Уже открыто сегодня";
       $("#openPaidCase").disabled=!data.cases.paid_available||data.cases.premium_claimed;
       $("#openPaidCase").textContent=data.cases.premium_claimed?"PREMIUM уже получен":(data.cases.paid_available?"Получить PREMIUM за 300 ₽":(data.cases.paid_case_enabled?"Временно нет товара":"PREMIUM пока отключён"));
-      $("#vipStatus").textContent=data.vip_until?"⭐ VIP активен до "+new Date(data.vip_until).toLocaleString("ru-RU")+" · приоритетная поддержка включена":"VIP пока не активен.";
       $("#vipPerksStatus").textContent=data.vip_until?"⭐ VIP АКТИВЕН":"VIP не активен";
       $("#vipPerksUntil").textContent=data.vip_until?"Действует до "+new Date(data.vip_until).toLocaleString("ru-RU")+". Обращения автоматически получают VIP-приоритет.":"VIP откроет приоритетную очередь поддержки на срок действия статуса.";
       $("#adminPaidCaseControl").classList.toggle("hidden",!data.is_admin);
