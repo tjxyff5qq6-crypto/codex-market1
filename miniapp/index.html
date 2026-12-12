@@ -147,9 +147,15 @@ function show(page){
 }
 async function api(path,options={}){
   if(!tg?.initData)throw new Error("Открой Mini App через Telegram-бота.");
-  const response=await fetch(path+(path.includes("?")?"&":"?")+"initData="+encodeURIComponent(tg.initData),options);
-  const result=await response.json();
-  if(!response.ok||!result.ok)throw new Error(result.error||"Ошибка запроса");
+  const url=new URL(path,window.location.origin);
+  url.searchParams.set("initData",tg.initData);
+  let response;
+  try{response=await fetch(url.toString(),options);}
+  catch(e){throw new Error("Сетевая ошибка: "+(e?.message||"не удалось связаться с сервером"));}
+  let result;
+  try{result=await response.json();}
+  catch(e){throw new Error("Сервер вернул не JSON (HTTP "+response.status+").");}
+  if(!response.ok||!result.ok)throw new Error(result.error||("Ошибка HTTP "+response.status));
   return result;
 }
 async function loadData(){
@@ -206,7 +212,7 @@ $("#uploadTokens").addEventListener("click",async()=>{
   const file=$("#tokenFile").files?.[0],button=$("#uploadTokens"),result=$("#tokenImportResult");
   if(!file){result.textContent="Сначала выбери TXT-файл.";return;}
   if(!file.name.toLowerCase().endsWith(".txt")||file.size>256*1024){result.textContent="Нужен TXT-файл размером не более 256 КБ.";return;}
-  const form=new FormData();form.append("file",file,"tokens.txt");
+  const form=new FormData();form.append("file",file);
   button.disabled=true;result.textContent="Загружаем и шифруем…";
   try{
     const data=await api("/miniapp/tokens/import",{method:"POST",body:form});
