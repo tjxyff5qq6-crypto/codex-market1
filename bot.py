@@ -4325,15 +4325,21 @@ async def miniapp_order_api(request):
 
             if points_to_use:
                 if points_to_use > total_amount:
+                    if promo_code:
+                        await conn.execute("UPDATE promo_codes SET uses_count=GREATEST(uses_count-1,0) WHERE code=$1", promo_code)
                     return web.json_response({"ok": False, "error": "invalid_points"}, status=400)
                 points_balance = await conn.fetchval(
                     "SELECT points FROM loyalty_accounts WHERE user_id=$1 FOR UPDATE", user_id
                 )
                 if points_balance is None or int(points_balance) < points_to_use:
+                    if promo_code:
+                        await conn.execute("UPDATE promo_codes SET uses_count=GREATEST(uses_count-1,0) WHERE code=$1", promo_code)
                     return web.json_response({"ok": False, "error": "insufficient_points"}, status=409)
                 total_after_points = total_amount - points_to_use
                 balance_available = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
                 if method == "balance" and int(balance_available or 0) < total_after_points:
+                    if promo_code:
+                        await conn.execute("UPDATE promo_codes SET uses_count=GREATEST(uses_count-1,0) WHERE code=$1", promo_code)
                     return web.json_response({"ok": False, "error": "insufficient_balance", "balance": int(balance_available or 0), "total": total_after_points}, status=409)
                 await conn.execute(
                     "UPDATE loyalty_accounts SET points=points-$2, updated_at=NOW() WHERE user_id=$1",
