@@ -416,6 +416,8 @@ document.querySelectorAll(".method").forEach(b=>b.addEventListener("click",()=>{
 }));
 $("#continue").addEventListener("click",async()=>{
   checkoutIdempotencyKey=makeIdempotencyKey();
+  method="balance";document.querySelectorAll(".method").forEach(x=>x.classList.toggle("active",x.dataset.method==="balance"));
+  $("#balanceInfo").classList.remove("hidden");$("#pointsRow").classList.remove("hidden");
   $("#pointsToUse").value="";updateCheckoutTotal();
   promoCode="";promoDiscount=0;promoValidated=false;
   $("#promoInput").value="";$("#promoMessage").textContent="";$("#promoMessage").className="promo-message";
