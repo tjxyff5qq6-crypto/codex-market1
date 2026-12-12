@@ -692,6 +692,11 @@ async def init_db():
         """)
 
         await conn.execute("""
+            INSERT INTO store_settings(setting_key, setting_value)
+            VALUES('paid_case_enabled', 'false')
+            ON CONFLICT(setting_key) DO NOTHING
+        """)
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS case_openings (
                 id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT NOT NULL,
@@ -3653,6 +3658,36 @@ def validate_telegram_init_data(init_data: str):
         return None
 
 
+
+
+async def miniapp_admin_paid_case_toggle_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData") if isinstance(data, dict) else None)
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    enabled = data.get("enabled")
+    if not isinstance(enabled, bool):
+        return web.json_response({"ok": False, "error": "invalid_enabled"}, status=400)
+    async with pool.acquire() as conn:
+        stock = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
+        if enabled and int(stock or 0) < 1:
+            return web.json_response({"ok": False, "error": "case_out_of_stock"}, status=409)
+        await conn.execute("""
+            INSERT INTO store_settings(setting_key, setting_value)
+            VALUES('paid_case_enabled', $1)
+            ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value
+        """, "true" if enabled else "false")
+        await conn.execute("""
+            INSERT INTO admin_audit_log(admin_id, action, details)
+            VALUES($1, 'paid_case_toggle', $2)
+        """, admin_id, "enabled" if enabled else "disabled")
+    return web.json_response({"ok": True, "enabled": enabled, "stock": int(stock or 0)})
+
 async def miniapp_cases_open_api(request):
     try:
         data = await request.json()
@@ -3701,6 +3736,14 @@ async def miniapp_cases_open_api(request):
                 """, user_id, f"{reward} ₽ на баланс", reward)
                 new_balance = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
         return web.json_response({"ok": True, "case_type": "daily", "reward": f"{reward} ₽ на баланс", "balance": int(new_balance)})
+
+    # Paid case stays disabled until an administrator confirms real stock is loaded.
+    async with pool.acquire() as conn:
+        paid_enabled = await conn.fetchval(
+            "SELECT setting_value FROM store_settings WHERE setting_key='paid_case_enabled'"
+        )
+    if str(paid_enabled or "false").lower() != "true":
+        return web.json_response({"ok": False, "error": "paid_case_disabled"}, status=403)
 
     # Paid case is a fixed, disclosed reward: one Codex unit for 150 ₽.
     order_id = None
@@ -3786,6 +3829,7 @@ async def miniapp_data_api(request):
                   AND opened_day=(NOW() AT TIME ZONE 'UTC')::date)
         """, user_id)
         case_stock = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
+        paid_case_enabled = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='paid_case_enabled'")
         support_rows = await conn.fetch("SELECT id, message, status FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5", user_id)
         await conn.execute("""
             INSERT INTO user_balances (user_id)
@@ -3850,7 +3894,8 @@ async def miniapp_data_api(request):
             "daily_available": not bool(daily_case_used),
             "paid_price": 150,
             "paid_reward": "1 единица Codex (гарантировано)",
-            "paid_available": int(case_stock or 0) > 0,
+            "paid_available": str(paid_case_enabled or "false").lower() == "true" and int(case_stock or 0) > 0,
+            "paid_case_enabled": str(paid_case_enabled or "false").lower() == "true",
             "history": [{
                 "type": row["case_type"],
                 "reward": row["reward_label"],
@@ -4522,6 +4567,7 @@ app.router.add_post("/miniapp/support", miniapp_support_api)
 app.router.add_post("/miniapp/tokens/import", miniapp_tokens_import_api)
 app.router.add_post("/miniapp/admin/balance-credit", miniapp_admin_balance_credit_api)
 app.router.add_post("/miniapp/cases/open", miniapp_cases_open_api)
+app.router.add_post("/miniapp/admin/cases/paid-toggle", miniapp_admin_paid_case_toggle_api)
 app.router.add_get(
     "/app",
     lambda request: web.FileResponse(os.path.join(os.path.dirname(__file__), "miniapp", "index.html"))
