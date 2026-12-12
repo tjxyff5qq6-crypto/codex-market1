@@ -430,13 +430,15 @@ async def start(message: Message):
 async def miniapp_data(message: Message):
     try:
         payload = json.loads(message.web_app_data.data)
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid WebApp payload")
         key = payload.get("key")
         quantity = int(payload.get("quantity", 0))
     except (ValueError, TypeError, AttributeError):
         await message.answer("❌ Не удалось прочитать заказ. Открой магазин ещё раз.")
         return
 
-    if payload.get("action") != "buy" or key not in PRODUCTS or quantity not in (5, 10, 15, 20):
+    if payload.get("action") != "buy" or not isinstance(key, str) or key not in PRODUCTS or quantity not in (5, 10, 15, 20):
         await message.answer("❌ Некорректный заказ. Попробуй выбрать товар заново.")
         return
 
@@ -449,11 +451,11 @@ async def miniapp_data(message: Message):
         [InlineKeyboardButton(text="⬅️ В магазин", web_app=WebAppInfo(url=f"{PUBLIC_URL}/app"))]
     ])
     await message.answer(
-        f"📦 ЗАКАЗ CODEX\\n━━━━━━━━━━━━━━━━━━\\n"
-        f"💻 Товар: {item['name']}\\n"
-        f"📦 Количество: {quantity} шт.\\n"
-        f"💰 Цена за штуку: {price} ₽\\n"
-        f"💳 ИТОГО: {total_amount} ₽\\n\\n"
+        f"📦 ЗАКАЗ CODEX\n━━━━━━━━━━━━━━━━━━\n"
+        f"💻 Товар: {item['name']}\n"
+        f"📦 Количество: {quantity} шт.\n"
+        f"💰 Цена за штуку: {price} ₽\n"
+        f"💳 ИТОГО: {total_amount} ₽\n\n"
         "Выбери способ оплаты:",
         reply_markup=keyboard
     )
