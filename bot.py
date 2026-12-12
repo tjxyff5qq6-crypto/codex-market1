@@ -5,6 +5,9 @@ import asyncio
 import asyncpg
 import time
 import json
+import hmac
+import hashlib
+from urllib.parse import parse_qsl
 
 
 from aiohttp import web
@@ -2649,6 +2652,87 @@ async def handle_text(message: Message):
     )
 
 
+def validate_telegram_init_data(init_data: str):
+    if not isinstance(init_data, str) or not init_data:
+        return None
+
+    try:
+        pairs = dict(parse_qsl(init_data, keep_blank_values=True, strict_parsing=True))
+        received_hash = pairs.pop("hash", None)
+        if not received_hash:
+            return None
+
+        data_check_string = "\\n".join(
+            f"{key}={value}" for key, value in sorted(pairs.items())
+        )
+        secret_key = hmac.new(
+            b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256
+        ).digest()
+        calculated_hash = hmac.new(
+            secret_key, data_check_string.encode(), hashlib.sha256
+        ).hexdigest()
+
+        if not hmac.compare_digest(calculated_hash, received_hash):
+            return None
+
+        user_data = json.loads(pairs.get("user", "{}"))
+        user_id = user_data.get("id")
+        if not isinstance(user_id, int):
+            return None
+        return user_id
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+async def miniapp_order_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+
+    key = data.get("key")
+    try:
+        quantity = int(data.get("quantity", 0))
+    except (ValueError, TypeError):
+        quantity = 0
+
+    if data.get("action") != "buy" or not isinstance(key, str) or key not in PRODUCTS or quantity not in (5, 10, 15, 20):
+        return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
+
+    item = PRODUCTS[key]
+    price = int(item["rub_price"])
+    total_amount = quantity * price
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🏦 По реквизитам", callback_data=f"bank:{key}:{quantity}")],
+        [InlineKeyboardButton(text="💳 Оплатить с баланса", callback_data=f"balance_pay:{key}:{quantity}")],
+        [InlineKeyboardButton(text="⬅️ В магазин", web_app=WebAppInfo(url=f"{PUBLIC_URL}/app"))]
+    ])
+
+    try:
+        await bot.send_message(
+            user_id,
+            f"📦 ЗАКАЗ CODEX\\n━━━━━━━━━━━━━━━━━━\\n"
+            f"💻 Товар: {item['name']}\\n"
+            f"📦 Количество: {quantity} шт.\\n"
+            f"💰 Цена за штуку: {price} ₽\\n"
+            f"💳 ИТОГО: {total_amount} ₽\\n\\n"
+            "Выбери способ оплаты:",
+            reply_markup=keyboard
+        )
+    except Exception:
+        logging.exception("Mini App: не удалось отправить оформление пользователю %s", user_id)
+        return web.json_response({"ok": False, "error": "telegram_send_failed"}, status=502)
+
+    return web.json_response({"ok": True})
+
+
 async def health(request):
     return web.Response(text="Digital Store AI is running")
 
@@ -2707,6 +2791,7 @@ async def telegram_webhook(request):
 
 app = web.Application()
 app.router.add_get("/", health)
+app.router.add_post("/miniapp/order", miniapp_order_api)
 app.router.add_get(
     "/app",
     lambda request: web.FileResponse(os.path.join(os.path.dirname(__file__), "miniapp", "index.html"))
