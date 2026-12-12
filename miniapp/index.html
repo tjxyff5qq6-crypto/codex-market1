@@ -54,6 +54,19 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <button class="cta" id="uploadTokens">Загрузить токены и обработать заказы</button>
 <div id="tokenImportResult" class="note"></div>
 </div>
+<div id="adminBalanceCredit" class="card hidden">
+ <div class="eyebrow">ADMIN · УПРАВЛЕНИЕ БАЛАНСОМ</div>
+ <div class="section">Ручное начисление средств</div>
+ <p class="note">Укажи Telegram ID пользователя и сумму в рублях. Начисление сразу попадёт в историю баланса, а пользователю придёт уведомление.</p>
+ <div class="field-label">TELEGRAM ID ПОЛЬЗОВАТЕЛЯ</div>
+ <input id="creditUserId" type="number" min="1" step="1" inputmode="numeric" placeholder="Например, 123456789" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px">
+ <div class="field-label">СУММА, ₽ (1–1 000 000)</div>
+ <input id="creditAmount" type="number" min="1" max="1000000" step="1" inputmode="numeric" placeholder="Например, 500" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px">
+ <div class="field-label">КОММЕНТАРИЙ</div>
+ <input id="creditDescription" type="text" maxlength="200" placeholder="Например, бонус / компенсация" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px">
+ <button class="cta" id="creditBalanceButton">Начислить на баланс</button>
+ <div id="creditBalanceResult" class="note"></div>
+</div>
 </section>
 
 <section id="checkout" class="hidden">
@@ -162,6 +175,7 @@ async function loadData(){
   try{
     const data=await api("/miniapp/data");
     $("#adminTokenImport").classList.toggle("hidden",!data.is_admin);
+    $("#adminBalanceCredit").classList.toggle("hidden",!data.is_admin);
     balance=data.balance;
     if(data.product){
       unitPrice=Number(data.product.price||150);
@@ -208,6 +222,24 @@ async function loadData(){
     });
   }catch(e){$("#ordersList").textContent="Не удалось загрузить данные. Открой приложение заново."}
 }
+let adminCreditOperationKey=null;
+$("#creditBalanceButton").addEventListener("click",async()=>{
+  const userId=Number($("#creditUserId").value),amount=Number($("#creditAmount").value);
+  const description=$("#creditDescription").value.trim();
+  const button=$("#creditBalanceButton"),result=$("#creditBalanceResult");
+  if(!Number.isSafeInteger(userId)||userId<=0){result.textContent="Введи корректный Telegram ID.";result.className="note error";return;}
+  if(!Number.isSafeInteger(amount)||amount<1||amount>1000000){result.textContent="Сумма должна быть от 1 до 1 000 000 ₽.";result.className="note error";return;}
+  if(!adminCreditOperationKey)adminCreditOperationKey=makeIdempotencyKey();
+  button.disabled=true;button.textContent="Начисляем…";result.textContent="Проверяем операцию…";result.className="note";
+  try{
+    const data=await api("/miniapp/admin/balance-credit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,user_id:userId,amount,description,operation_key:adminCreditOperationKey})});
+    adminCreditOperationKey=null;
+    result.textContent=data.duplicate?"Эта операция уже была выполнена. Повторного начисления не произошло. Баланс пользователя: "+money(data.balance):"✓ Начислено "+money(data.amount)+". Новый баланс пользователя: "+money(data.balance)+".";
+    result.className="note success";
+    if(!data.duplicate){$("#creditAmount").value="";$("#creditDescription").value="";}
+  }catch(e){result.textContent="Не удалось выполнить начисление: "+e.message+" Если запрос мог пройти, повтори отправку — защита не допустит повторного начисления.";result.className="note error";}
+  finally{button.disabled=false;button.textContent="Начислить на баланс";}
+});
 $("#uploadTokens").addEventListener("click",async()=>{
   const file=$("#tokenFile").files?.[0],button=$("#uploadTokens"),result=$("#tokenImportResult");
   if(!file){result.textContent="Сначала выбери TXT-файл.";return;}
