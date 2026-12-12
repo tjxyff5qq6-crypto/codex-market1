@@ -3903,6 +3903,11 @@ async def miniapp_data_api(request):
             LIMIT 30
         """, user_id)
 
+        premium_claimed = await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM premium_case_claims WHERE user_id=$1)",
+            user_id
+        )
+
     orders = [{
         "id": row["id"],
         "product": row["product_name"],
@@ -3950,7 +3955,7 @@ async def miniapp_data_api(request):
             "paid_reward": "150 ₽ на баланс + 1 Codex + VIP 7 дней + промокод 25%",
             "paid_available": str(paid_case_enabled or "false").lower() == "true" and int(case_stock or 0) > 0,
             "paid_case_enabled": str(paid_case_enabled or "false").lower() == "true",
-            "premium_claimed": bool(await conn.fetchval("SELECT EXISTS(SELECT 1 FROM premium_case_claims WHERE user_id=$1)", user_id)),
+            "premium_claimed": bool(premium_claimed),
             "history": [{
                 "type": row["case_type"],
                 "reward": row["reward_label"],
