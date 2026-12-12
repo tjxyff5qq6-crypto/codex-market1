@@ -458,6 +458,10 @@ async def init_db():
             ALTER TABLE store_orders
             ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
         """)
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS points_redeemed BIGINT NOT NULL DEFAULT 0
+        """)
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS store_settings (
@@ -3305,7 +3309,7 @@ async def change_status(callback: CallbackQuery):
 
     async with pool.acquire() as conn:
         async with conn.transaction():
-            old_order = await conn.fetchrow("SELECT status, product_key, quantity FROM store_orders WHERE id=$1 FOR UPDATE", order_id)
+            old_order = await conn.fetchrow("SELECT status, product_key, quantity, points_redeemed FROM store_orders WHERE id=$1 FOR UPDATE", order_id)
             row = await conn.fetchrow("""
                 UPDATE store_orders
                 SET status = $1, updated_at = NOW()
@@ -3329,6 +3333,18 @@ async def change_status(callback: CallbackQuery):
                     await award_loyalty_for_order(conn, int(row["user_id"]), order_id, int(row["total_amount"] or 0))
                 if new_status == "cancelled" and old_order and old_order["status"] != "cancelled":
                     await conn.execute("UPDATE product_inventory SET stock=stock+$2, updated_at=NOW() WHERE product_key=$1", old_order["product_key"], old_order["quantity"])
+                    points_back = int(old_order["points_redeemed"] or 0)
+                    if points_back:
+                        await conn.execute("""
+                            INSERT INTO loyalty_accounts(user_id, points, lifetime_earned)
+                            VALUES($1, $2, 0)
+                            ON CONFLICT(user_id) DO UPDATE
+                            SET points=loyalty_accounts.points+EXCLUDED.points, updated_at=NOW()
+                        """, row["user_id"], points_back)
+                        await conn.execute("""
+                            INSERT INTO loyalty_transactions(user_id, points, transaction_type, description)
+                            VALUES($1, $2, 'admin', $3)
+                        """, row["user_id"], points_back, f"Возврат баллов за отменённый заказ №{order_id}")
                 await conn.execute("INSERT INTO user_notifications (user_id, title, body) VALUES ($1, $2, $3)", row["user_id"], "📦 Статус заказа обновлён", f"Заказ №{order_id}: {STATUSES[new_status]}")
 
     if row:
@@ -4227,6 +4243,12 @@ async def miniapp_order_api(request):
     if not isinstance(promo_code, str) or len(promo_code.strip()) > 32:
         return web.json_response({"ok": False, "error": "invalid_promo_code"}, status=400)
     promo_code = promo_code.strip().upper() or None
+    try:
+        points_to_use = int(data.get("points_to_use", 0) or 0)
+    except (TypeError, ValueError):
+        points_to_use = -1
+    if points_to_use < 0 or (points_to_use and (points_to_use < 100 or method != "balance")):
+        return web.json_response({"ok": False, "error": "invalid_points"}, status=400)
     idempotency_key = data.get("idempotency_key")
     if not isinstance(idempotency_key, str) or not 16 <= len(idempotency_key) <= 80:
         return web.json_response({"ok": False, "error": "invalid_idempotency_key"}, status=400)
@@ -4301,6 +4323,28 @@ async def miniapp_order_api(request):
                 discount = subtotal * int(promo["discount_percent"]) // 100
                 total_amount = subtotal - discount
 
+            if points_to_use:
+                if points_to_use > total_amount:
+                    return web.json_response({"ok": False, "error": "invalid_points"}, status=400)
+                points_balance = await conn.fetchval(
+                    "SELECT points FROM loyalty_accounts WHERE user_id=$1 FOR UPDATE", user_id
+                )
+                if points_balance is None or int(points_balance) < points_to_use:
+                    return web.json_response({"ok": False, "error": "insufficient_points"}, status=409)
+                total_after_points = total_amount - points_to_use
+                balance_available = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
+                if method == "balance" and int(balance_available or 0) < total_after_points:
+                    return web.json_response({"ok": False, "error": "insufficient_balance", "balance": int(balance_available or 0), "total": total_after_points}, status=409)
+                await conn.execute(
+                    "UPDATE loyalty_accounts SET points=points-$2, updated_at=NOW() WHERE user_id=$1",
+                    user_id, points_to_use
+                )
+                total_amount = total_after_points
+                await conn.execute("""
+                    INSERT INTO loyalty_transactions(user_id, points, transaction_type, description)
+                    VALUES($1, $2, 'redeem', 'Списание бонусных баллов за заказ')
+                """, user_id, -points_to_use)
+
             if method == "balance":
                 await conn.execute("""
                     INSERT INTO user_balances (user_id)
@@ -4335,11 +4379,11 @@ async def miniapp_order_api(request):
                     INSERT INTO store_orders (
                         user_id, product_key, product_name, status,
                         payment_method, paid_at, quantity, subtotal_amount,
-                        discount_amount, promo_code, total_amount
+                        discount_amount, promo_code, total_amount, points_redeemed
                     )
-                    VALUES ($1, $2, $3, 'new', 'balance', NOW(), $4, $5, $6, $7, $8)
+                    VALUES ($1, $2, $3, 'new', 'balance', NOW(), $4, $5, $6, $7, $8, $9)
                     RETURNING id
-                """, user_id, key, item["name"], quantity, subtotal, discount, promo_code, total_amount)
+                """, user_id, key, item["name"], quantity, subtotal, discount, promo_code, total_amount, points_to_use)
                 await conn.execute("""
                     INSERT INTO balance_transactions (
                         user_id, amount, transaction_type, status,
