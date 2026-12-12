@@ -531,20 +531,11 @@ async def clear_user_state(user_id: int):
 
 async def get_user_balance(user_id: int) -> int:
     async with pool.acquire() as conn:
-        price_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='codex_price'")
-        sales_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled'")
-        stock_value = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key='codex'")
         await conn.execute("""
             INSERT INTO user_balances (user_id)
             VALUES ($1)
             ON CONFLICT (user_id) DO NOTHING
         """, user_id)
-        await conn.execute("INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", user_id)
-        paid_total = await conn.fetchval("SELECT COALESCE(SUM(total_amount), 0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL", user_id)
-        referral_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1", user_id)
-        referral_rewarded_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1 AND referral_rewarded=TRUE", user_id)
-        notification_rows = await conn.fetch("SELECT title, body, is_read FROM user_notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 10", user_id)
-        support_rows = await conn.fetch("SELECT id, message, status FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5", user_id)
 
         balance = await conn.fetchval("""
             SELECT balance
@@ -3334,6 +3325,15 @@ async def miniapp_data_api(request):
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
 
     async with pool.acquire() as conn:
+        price_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='codex_price'")
+        sales_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled'")
+        stock_value = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key='codex'")
+        await conn.execute("INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", user_id)
+        paid_total = await conn.fetchval("SELECT COALESCE(SUM(total_amount), 0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL", user_id)
+        referral_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1", user_id)
+        referral_rewarded_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1 AND referral_rewarded=TRUE", user_id)
+        notification_rows = await conn.fetch("SELECT title, body, is_read FROM user_notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 10", user_id)
+        support_rows = await conn.fetch("SELECT id, message, status FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5", user_id)
         await conn.execute("""
             INSERT INTO user_balances (user_id)
             VALUES ($1)
@@ -3377,12 +3377,22 @@ async def miniapp_data_api(request):
         "orders": orders,
         "product": {
             "name": PRODUCTS["codex"]["name"],
-            "price": int(price_value or PRODUCTS["codex"]["rub_price"]), "stock": int(stock_value or 0), "sales_enabled": str(sales_value or "true").lower() == "true",
-        "loyalty": {"paid_total": int(paid_total or 0), "tier": ("Platinum" if int(paid_total or 0) >= 50000 else "Gold" if int(paid_total or 0) >= 15000 else "Silver" if int(paid_total or 0) >= 5000 else "Bronze")},
-        "referral": {"count": int(referral_count or 0), "rewarded": int(referral_rewarded_count or 0), "reward": 50, "link": "https://t.me/" + (await bot.get_me()).username + "?start=ref_" + str(user_id)},
-        "notifications": [{"title": row["title"], "body": row["body"], "is_read": row["is_read"]} for row in notification_rows],
-        "support_tickets": [{"id": row["id"], "message": row["message"], "status": row["status"]} for row in support_rows]
+            "price": int(price_value or PRODUCTS["codex"]["rub_price"]),
+            "stock": int(stock_value or 0),
+            "sales_enabled": str(sales_value or "true").lower() == "true"
         },
+        "loyalty": {
+            "paid_total": int(paid_total or 0),
+            "tier": ("Platinum" if int(paid_total or 0) >= 50000 else "Gold" if int(paid_total or 0) >= 15000 else "Silver" if int(paid_total or 0) >= 5000 else "Bronze")
+        },
+        "referral": {
+            "count": int(referral_count or 0),
+            "rewarded": int(referral_rewarded_count or 0),
+            "reward": 50,
+            "link": "https://t.me/" + (await bot.get_me()).username + "?start=ref_" + str(user_id)
+        },
+        "notifications": [{"title": row["title"], "body": row["body"], "is_read": row["is_read"]} for row in notification_rows],
+        "support_tickets": [{"id": row["id"], "message": row["message"], "status": row["status"]} for row in support_rows],
         "bank": {
             "name": "АЛЬФА БАНК",
             "card": "XXXX XXXX XXXX XXXX",
