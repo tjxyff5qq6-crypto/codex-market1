@@ -691,6 +691,23 @@ async def init_db():
             )
         """)
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS case_openings (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                case_type TEXT NOT NULL CHECK (case_type IN ('daily','paid')),
+                reward_label TEXT NOT NULL,
+                reward_amount BIGINT NOT NULL DEFAULT 0,
+                order_id BIGINT REFERENCES store_orders(id),
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_case_daily_once
+            ON case_openings(user_id, (created_at::date))
+            WHERE case_type='daily'
+        """)
+
 async def add_user_notification(user_id: int, title: str, body: str):
     async with pool.acquire() as conn:
         await conn.execute("INSERT INTO user_notifications (user_id, title, body) VALUES ($1, $2, $3)", user_id, title, body)
@@ -3631,6 +3648,96 @@ def validate_telegram_init_data(init_data: str):
         return None
 
 
+async def miniapp_cases_open_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+
+    case_type = data.get("case_type")
+    if case_type not in ("daily", "paid"):
+        return web.json_response({"ok": False, "error": "invalid_case"}, status=400)
+
+    if case_type == "daily":
+        # One free opening per UTC day; all outcomes are small balance bonuses.
+        import secrets
+        reward = secrets.choice((5, 10, 15, 20))
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                already = await conn.fetchval("""
+                    SELECT id FROM case_openings
+                    WHERE user_id=$1 AND case_type='daily'
+                      AND created_at::date=(NOW() AT TIME ZONE 'UTC')::date
+                    FOR UPDATE
+                """, user_id)
+                if already:
+                    return web.json_response({"ok": False, "error": "daily_case_used"}, status=409)
+                await conn.execute("""
+                    INSERT INTO user_balances(user_id, balance)
+                    VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
+                """, user_id)
+                await conn.execute("""
+                    UPDATE user_balances SET balance=balance+$2, updated_at=NOW()
+                    WHERE user_id=$1
+                """, user_id, reward)
+                await conn.execute("""
+                    INSERT INTO balance_transactions(user_id, amount, transaction_type, status, description, completed_at)
+                    VALUES($1, $2, 'deposit', 'completed', 'Бонус из бесплатного кейса', NOW())
+                """, user_id, reward)
+                await conn.execute("""
+                    INSERT INTO case_openings(user_id, case_type, reward_label, reward_amount)
+                    VALUES($1, 'daily', $2, $3)
+                """, user_id, f"{reward} ₽ на баланс", reward)
+                new_balance = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
+        return web.json_response({"ok": True, "case_type": "daily", "reward": f"{reward} ₽ на баланс", "balance": int(new_balance)})
+
+    # Paid case is a fixed, disclosed reward: one Codex unit for 150 ₽.
+    order_id = None
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("""
+                INSERT INTO user_balances(user_id, balance)
+                VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
+            """, user_id)
+            balance_row = await conn.fetchrow("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
+            if int(balance_row["balance"] or 0) < 150:
+                return web.json_response({"ok": False, "error": "insufficient_balance"}, status=409)
+            stock = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
+            if int(stock or 0) < 1:
+                return web.json_response({"ok": False, "error": "case_out_of_stock"}, status=409)
+            await conn.execute("UPDATE user_balances SET balance=balance-150, updated_at=NOW() WHERE user_id=$1", user_id)
+            order_id = await conn.fetchval("""
+                INSERT INTO store_orders(
+                    user_id, product_key, product_name, status, quantity,
+                    total_amount, subtotal_amount, paid_at, payment_method
+                )
+                VALUES($1, 'codex', 'Codex Mini Case — 1 unit', 'paid', 1, 150, 150, NOW(), 'balance')
+                RETURNING id
+            """, user_id)
+            await conn.execute("""
+                INSERT INTO balance_transactions(user_id, amount, transaction_type, status, description, completed_at)
+                VALUES($1, -150, 'purchase', 'completed', 'Платный кейс: гарантированно 1 единица Codex', NOW())
+            """, user_id)
+            await conn.execute("""
+                INSERT INTO case_openings(user_id, case_type, reward_label, reward_amount, order_id)
+                VALUES($1, 'paid', '1 единица Codex (гарантировано)', 0, $2)
+            """, user_id, order_id)
+            new_balance = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
+
+    delivered = await fulfill_paid_order(int(order_id))
+    return web.json_response({
+        "ok": True, "case_type": "paid",
+        "reward": "1 единица Codex (гарантировано)",
+        "order_id": int(order_id), "balance": int(new_balance),
+        "delivery_status": "sent" if delivered else "processing"
+    })
+
+
 async def miniapp_data_api(request):
     user_id = validate_telegram_init_data(request.query.get("initData", ""))
     if user_id is None:
@@ -3652,6 +3759,16 @@ async def miniapp_data_api(request):
         referral_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1", user_id)
         referral_rewarded_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1 AND referral_rewarded=TRUE", user_id)
         notification_rows = await conn.fetch("SELECT title, body, is_read FROM user_notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 10", user_id)
+        case_rows = await conn.fetch("""
+            SELECT case_type, reward_label, reward_amount, order_id, created_at
+            FROM case_openings WHERE user_id=$1 ORDER BY id DESC LIMIT 20
+        """, user_id)
+        daily_case_used = await conn.fetchval("""
+            SELECT EXISTS(SELECT 1 FROM case_openings
+                WHERE user_id=$1 AND case_type='daily'
+                  AND created_at::date=(NOW() AT TIME ZONE 'UTC')::date)
+        """, user_id)
+        case_stock = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
         support_rows = await conn.fetch("SELECT id, message, status FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5", user_id)
         await conn.execute("""
             INSERT INTO user_balances (user_id)
@@ -3712,6 +3829,18 @@ async def miniapp_data_api(request):
             "link": "https://t.me/" + (await bot.get_me()).username + "?start=ref_" + str(user_id)
         },
         "notifications": [{"title": row["title"], "body": row["body"], "is_read": row["is_read"]} for row in notification_rows],
+        "cases": {
+            "daily_available": not bool(daily_case_used),
+            "paid_price": 150,
+            "paid_reward": "1 единица Codex (гарантировано)",
+            "paid_available": int(case_stock or 0) > 0,
+            "history": [{
+                "type": row["case_type"],
+                "reward": row["reward_label"],
+                "order_id": row["order_id"],
+                "created_at": row["created_at"].isoformat() if row["created_at"] else None
+            } for row in case_rows]
+        },
         "support_tickets": [{"id": row["id"], "message": row["message"], "status": row["status"]} for row in support_rows],
         "bank": {
             "name": "АЛЬФА БАНК",
@@ -4375,6 +4504,7 @@ app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
 app.router.add_post("/miniapp/support", miniapp_support_api)
 app.router.add_post("/miniapp/tokens/import", miniapp_tokens_import_api)
 app.router.add_post("/miniapp/admin/balance-credit", miniapp_admin_balance_credit_api)
+app.router.add_post("/miniapp/cases/open", miniapp_cases_open_api)
 app.router.add_get(
     "/app",
     lambda request: web.FileResponse(os.path.join(os.path.dirname(__file__), "miniapp", "index.html"))
