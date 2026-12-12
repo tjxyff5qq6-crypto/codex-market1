@@ -13,7 +13,7 @@ from aiogram.filters import CommandStart, Command
 from aiogram.exceptions import TelegramBadRequest
 
 from aiogram.types import (
-    Message, CallbackQuery, Update,
+    Message, CallbackQuery, Update, WebAppInfo,
     InlineKeyboardMarkup, InlineKeyboardButton,
     LabeledPrice, PreCheckoutQuery, BufferedInputFile
 )
@@ -73,6 +73,10 @@ STATUSES = {
 
 def main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="🚀 Открыть DIGITAL AI",
+            web_app=WebAppInfo(url=f"{PUBLIC_URL}/app")
+        )],
         [InlineKeyboardButton(
             text="👤 Личный кабинет",
             callback_data="profile"
@@ -419,6 +423,39 @@ async def start(message: Message):
         "👋 Добро пожаловать в Digital Store AI!\n\n"
         "Выбери нужный раздел:",
         reply_markup=main_keyboard()
+    )
+
+
+@dp.message(F.web_app_data)
+async def miniapp_data(message: Message):
+    try:
+        payload = json.loads(message.web_app_data.data)
+        key = payload.get("key")
+        quantity = int(payload.get("quantity", 0))
+    except (ValueError, TypeError, AttributeError):
+        await message.answer("❌ Не удалось прочитать заказ. Открой магазин ещё раз.")
+        return
+
+    if payload.get("action") != "buy" or key not in PRODUCTS or quantity not in (5, 10, 15, 20):
+        await message.answer("❌ Некорректный заказ. Попробуй выбрать товар заново.")
+        return
+
+    item = PRODUCTS[key]
+    price = int(item["rub_price"])
+    total_amount = quantity * price
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🏦 По реквизитам", callback_data=f"bank:{key}:{quantity}")],
+        [InlineKeyboardButton(text="💳 Оплатить с баланса", callback_data=f"balance_pay:{key}:{quantity}")],
+        [InlineKeyboardButton(text="⬅️ В магазин", web_app=WebAppInfo(url=f"{PUBLIC_URL}/app"))]
+    ])
+    await message.answer(
+        f"📦 ЗАКАЗ CODEX\\n━━━━━━━━━━━━━━━━━━\\n"
+        f"💻 Товар: {item['name']}\\n"
+        f"📦 Количество: {quantity} шт.\\n"
+        f"💰 Цена за штуку: {price} ₽\\n"
+        f"💳 ИТОГО: {total_amount} ₽\\n\\n"
+        "Выбери способ оплаты:",
+        reply_markup=keyboard
     )
 
 
@@ -2668,6 +2705,10 @@ async def telegram_webhook(request):
 
 app = web.Application()
 app.router.add_get("/", health)
+app.router.add_get(
+    "/app",
+    lambda request: web.FileResponse(os.path.join(os.path.dirname(__file__), "miniapp", "index.html"))
+)
 app.router.add_post(
     f"/telegram/{WEBHOOK_SECRET}",
     telegram_webhook
