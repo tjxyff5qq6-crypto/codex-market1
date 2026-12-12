@@ -129,6 +129,8 @@ const tg=window.Telegram?.WebApp;
 tg?.ready();tg?.expand();
 const $=s=>document.querySelector(s);
 let quantity=5,method="balance",balance=0,currentOrder=null,promoCode="",promoDiscount=0,promoValidated=false,unitPrice=150,storeOpen=true,availableStock=10000;
+let checkoutIdempotencyKey=null;
+function makeIdempotencyKey(){return window.crypto?.randomUUID?window.crypto.randomUUID():(Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));}
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
   ["shop","checkout","payment","orders","profile","perks","support"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
@@ -202,6 +204,7 @@ document.querySelectorAll(".method").forEach(b=>b.addEventListener("click",()=>{
   $("#confirm").textContent=method==="balance"?"Подтвердить и оплатить":"Создать заказ";
 }));
 $("#continue").addEventListener("click",async()=>{
+  checkoutIdempotencyKey=makeIdempotencyKey();
   promoCode="";promoDiscount=0;promoValidated=false;
   $("#promoInput").value="";$("#promoMessage").textContent="";$("#promoMessage").className="promo-message";
   $("#discountLine").classList.add("hidden");
@@ -235,8 +238,9 @@ $("#applyPromo").addEventListener("click",async()=>{
 $("#confirm").addEventListener("click",async()=>{
   const btn=$("#confirm");btn.disabled=true;btn.textContent="Обрабатываем…";
   try{
-    const result=await api("/miniapp/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"buy",key:"codex",quantity,method,promo_code:promoValidated?promoCode:""})});
+    const result=await api("/miniapp/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"buy",key:"codex",quantity,method,promo_code:promoValidated?promoCode:"",idempotency_key:checkoutIdempotencyKey})});
     currentOrder=result.order_id;
+    checkoutIdempotencyKey=null;
     if(method==="balance"){
       balance=result.balance;$("#profileBalance").textContent=money(balance);tg?.HapticFeedback?.notificationOccurred("success");
       alert("Оплата прошла успешно! Заказ №"+result.order_id+" создан.");
