@@ -4338,7 +4338,11 @@ async def miniapp_order_api(request):
                         await conn.execute("UPDATE promo_codes SET uses_count=GREATEST(uses_count-1,0) WHERE code=$1", promo_code)
                     return web.json_response({"ok": False, "error": "insufficient_points"}, status=409)
                 total_after_points = total_amount - points_to_use
-                balance_available = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
+                if method == "balance":
+                    await conn.execute("INSERT INTO user_balances(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
+                    balance_available = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
+                else:
+                    balance_available = 0
                 if method == "balance" and int(balance_available or 0) < total_after_points:
                     if promo_code:
                         await conn.execute("UPDATE promo_codes SET uses_count=GREATEST(uses_count-1,0) WHERE code=$1", promo_code)
