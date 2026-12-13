@@ -5186,7 +5186,6 @@ async def miniapp_vip_order_api(request):
         await notify_admins(
             f"👑 ПОКУПКА VIP-АККАУНТА\nЗаказ №{order_id}\nПокупатель: {user_id}\nСумма: 350 ₽\nОплата: внутренний баланс"
         )
-        await audit_admin_action(user_id, "vip_purchase_balance", f"order_id={order_id}; days=7; amount=350")
         balance_now = await pool.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
         return web.json_response({
             "ok": True, "method": "balance", "order_id": int(order_id),
