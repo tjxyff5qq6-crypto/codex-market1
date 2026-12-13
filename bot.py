@@ -4798,6 +4798,7 @@ async def miniapp_pass_api(request):
                     f"{row['track']}:{int(row['level'])}": {
                         "claimed": row["delivery_status"] == "done",
                         "pending": row["delivery_status"] == "pending",
+                        "sending": row["delivery_status"] == "sending",
                         "promo_code": row["promo_code"]
                     } for row in reward_claim_rows
                 }
@@ -4916,9 +4917,15 @@ async def miniapp_pass_reward_claim_api(request):
                     promo_code = existing["promo_code"]
                     if reward["type"] != "product" or existing["delivery_status"] == "done":
                         return web.json_response({"ok": True, "already_claimed": True, "promo_code": promo_code})
+                    if existing["delivery_status"] == "sending":
+                        return web.json_response({"ok": False, "error": "reward_delivery_in_progress"}, status=409)
+                    await conn.execute("""
+                        UPDATE digital_pass_reward_claims SET delivery_status='sending'
+                        WHERE user_id=$1 AND season_id=$2 AND track=$3 AND level=$4
+                    """, user_id, season_id, track, level)
                 else:
                     reward_value = str(reward.get("amount", reward.get("product_key", "")))
-                    delivery_status = "pending" if reward["type"] == "product" else "done"
+                    delivery_status = "sending" if reward["type"] == "product" else "done"
                     if reward["type"] == "coins":
                         await conn.execute("INSERT INTO loyalty_accounts(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
                         await conn.execute("""
@@ -4966,6 +4973,11 @@ async def miniapp_pass_reward_claim_api(request):
                         WHERE user_id=$1 AND season_id=$2 AND track=$3 AND level=$4
                     """, user_id, season_id, track, level)
             except Exception:
+                async with pool.acquire() as conn:
+                    await conn.execute("""
+                        UPDATE digital_pass_reward_claims SET delivery_status='pending'
+                        WHERE user_id=$1 AND season_id=$2 AND track=$3 AND level=$4
+                    """, user_id, season_id, track, level)
                 logging.exception("DIGITAL PASS product reward delivery failed user=%s level=%s", user_id, level)
                 return web.json_response({"ok": False, "error": "reward_delivery_pending"}, status=503)
         async with pool.acquire() as conn:
