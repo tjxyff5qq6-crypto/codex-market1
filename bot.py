@@ -373,7 +373,7 @@ STATUSES = {
 def main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text="🚀 Открыть DIGITAL AI",
+            text="🎄 Открыть DIGITAL AI",
             web_app=WebAppInfo(url=f"{PUBLIC_URL}/app")
         )],
         [InlineKeyboardButton(
@@ -1514,7 +1514,7 @@ async def start(message: Message):
     async with pool.acquire() as conn:
         welcome = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key = $1", "welcome_text")
     welcome = welcome or "Добро пожаловать!"
-    await message.answer(f"👋 {welcome}\n\nВыбери нужный раздел:", reply_markup=main_keyboard())
+    await message.answer(f"🎄 {welcome}\n\n❄️ Добро пожаловать в новогодний DIGITAL AI!\nВыбери нужный раздел:", reply_markup=main_keyboard())
 
 
 @dp.message(F.web_app_data)
@@ -7891,7 +7891,7 @@ async def on_startup(app):
     menu_button_started = time.monotonic()
     await bot.set_chat_menu_button(
         menu_button=MenuButtonWebApp(
-            text="🚀 DIGITAL AI",
+            text="🎄 DIGITAL AI",
             web_app=WebAppInfo(url=f"{PUBLIC_URL}/app")
         )
     )
