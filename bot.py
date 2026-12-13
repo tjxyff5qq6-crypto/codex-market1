@@ -1132,6 +1132,42 @@ async def init_db():
                 )
                 logging.info("DB_INIT: PR MACHINE schema version 3 ready")
 
+            if current_schema_version < 4:
+                await conn.execute("""
+                    CREATE TABLE IF NOT EXISTS pr_chat_targets (
+                        chat_id BIGINT PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        username TEXT,
+                        chat_type TEXT NOT NULL,
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        permission_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+                        added_by BIGINT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                """)
+                await conn.execute("""
+                    CREATE TABLE IF NOT EXISTS pr_chat_deliveries (
+                        campaign_id BIGINT NOT NULL REFERENCES pr_campaigns(id) ON DELETE CASCADE,
+                        chat_id BIGINT NOT NULL REFERENCES pr_chat_targets(chat_id) ON DELETE CASCADE,
+                        status TEXT NOT NULL DEFAULT 'sending'
+                            CHECK (status IN ('sending','sent','failed')),
+                        telegram_message_id BIGINT,
+                        error TEXT,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        PRIMARY KEY (campaign_id, chat_id)
+                    )
+                """)
+                await conn.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_pr_chat_targets_active
+                    ON pr_chat_targets(is_active, chat_id)
+                """)
+                await conn.execute(
+                    "INSERT INTO schema_migrations(version) VALUES(4) ON CONFLICT DO NOTHING"
+                )
+                logging.info("DB_INIT: PR MACHINE schema version 4 ready")
+
         # Always reconcile balance transaction status constraints, even when
         # the base schema migration has already been marked as applied.
         await conn.execute("""
@@ -6552,7 +6588,7 @@ async def miniapp_admin_broadcast_status_api(request):
 
 
 async def run_pr_scheduler():
-    """Publish only scheduled posts to the project's own Telegram channel."""
+    """Publish scheduled PR campaigns to the own channel and explicitly approved chats."""
     while True:
         try:
             async with pool.acquire() as conn:
@@ -6572,19 +6608,69 @@ async def run_pr_scheduler():
                 await asyncio.sleep(15)
                 continue
             try:
-                sent = await bot.send_message(
-                    PR_CHANNEL_ID,
-                    f"{due['title']}\n\n{due['message']}\n\n🔗 Открыть DIGITAL AI: {PUBLIC_URL}/pr/{due['tracking_code']}",
-                    disable_web_page_preview=False
+                post_text = (
+                    f"{due['title']}\\n\\n{due['message']}\\n\\n"
+                    f"🔗 Открыть DIGITAL AI: {PUBLIC_URL}/pr/{due['tracking_code']}"
                 )
+                channel_sent = await bot.send_message(
+                    PR_CHANNEL_ID, post_text, disable_web_page_preview=False
+                )
+                async with pool.acquire() as conn:
+                    targets = await conn.fetch("""
+                        SELECT chat_id,title FROM pr_chat_targets
+                        WHERE is_active=TRUE AND permission_confirmed=TRUE
+                        ORDER BY created_at,chat_id
+                        LIMIT 200
+                    """)
+                sent_count = 0
+                failed_count = 0
+                for target in targets:
+                    async with pool.acquire() as conn:
+                        claimed = await conn.fetchval("""
+                            INSERT INTO pr_chat_deliveries(campaign_id,chat_id,status)
+                            VALUES($1,$2,'sending')
+                            ON CONFLICT(campaign_id,chat_id) DO NOTHING
+                            RETURNING chat_id
+                        """, due["id"], target["chat_id"])
+                    if not claimed:
+                        continue
+                    try:
+                        delivered = await bot.send_message(
+                            int(target["chat_id"]), post_text,
+                            disable_web_page_preview=False
+                        )
+                        async with pool.acquire() as conn:
+                            await conn.execute("""
+                                UPDATE pr_chat_deliveries
+                                SET status='sent',telegram_message_id=$3,error=NULL,updated_at=NOW()
+                                WHERE campaign_id=$1 AND chat_id=$2
+                            """, due["id"], target["chat_id"], delivered.message_id)
+                        sent_count += 1
+                    except Exception as chat_exc:
+                        async with pool.acquire() as conn:
+                            await conn.execute("""
+                                UPDATE pr_chat_deliveries
+                                SET status='failed',error=$3,updated_at=NOW()
+                                WHERE campaign_id=$1 AND chat_id=$2
+                            """, due["id"], target["chat_id"], str(chat_exc)[:400])
+                        failed_count += 1
+                        logging.warning(
+                            "PR campaign %s failed for chat %s: %s",
+                            due["id"], target["chat_id"], str(chat_exc)[:300]
+                        )
+                    await asyncio.sleep(1.2)
+                summary = f"Чаты: успешно {sent_count}, ошибок {failed_count}"
                 async with pool.acquire() as conn:
                     await conn.execute("""
                         UPDATE pr_campaigns
                         SET status='published', published_at=NOW(),
-                            telegram_message_id=$2, last_error=NULL, updated_at=NOW()
+                            telegram_message_id=$2, last_error=$3, updated_at=NOW()
                         WHERE id=$1 AND status='publishing'
-                    """, due["id"], sent.message_id)
-                logging.info("PR campaign %s published to %s", due["id"], PR_CHANNEL_ID)
+                    """, due["id"], channel_sent.message_id, summary if failed_count else None)
+                logging.info(
+                    "PR campaign %s published to channel and %s approved chats (%s failed)",
+                    due["id"], sent_count, failed_count
+                )
             except Exception as exc:
                 logging.exception("PR campaign %s publication failed", due["id"])
                 async with pool.acquire() as conn:
@@ -6641,6 +6727,99 @@ async def miniapp_admin_pr_api(request):
             "created_at": row["created_at"].isoformat() if row["created_at"] else None
         } for row in rows
     ]})
+
+
+async def miniapp_admin_pr_chats_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT chat_id,title,username,chat_type,is_active,permission_confirmed,created_at
+            FROM pr_chat_targets ORDER BY created_at DESC LIMIT 300
+        """)
+        stats = await conn.fetchrow("""
+            SELECT COUNT(*) AS total,
+                   COUNT(*) FILTER (WHERE is_active AND permission_confirmed) AS active
+            FROM pr_chat_targets
+        """)
+    return web.json_response({"ok": True, "total": int(stats["total"]),
+        "active": int(stats["active"]), "chats": [{
+            "chat_id": int(row["chat_id"]), "title": row["title"],
+            "username": row["username"], "chat_type": row["chat_type"],
+            "is_active": bool(row["is_active"]),
+            "permission_confirmed": bool(row["permission_confirmed"]),
+            "created_at": row["created_at"].isoformat() if row["created_at"] else None
+        } for row in rows]})
+
+
+async def miniapp_admin_pr_chats_manage_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+
+    action = data.get("action")
+    if action == "add":
+        chat_ref = str(data.get("chat_ref", "")).strip()
+        if not chat_ref or len(chat_ref) > 100:
+            return web.json_response({"ok": False, "error": "chat_reference_required"}, status=400)
+        if data.get("permission_confirmed") is not True:
+            return web.json_response({"ok": False, "error": "permission_confirmation_required"}, status=400)
+        try:
+            chat = await bot.get_chat(chat_ref)
+            me = await bot.get_me()
+            member = await bot.get_chat_member(chat.id, me.id)
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": "chat_check_failed",
+                "detail": str(exc)[:250]}, status=400)
+        if member.status not in ("administrator", "creator"):
+            return web.json_response({"ok": False, "error": "bot_must_be_admin"}, status=400)
+        chat_type = chat.type.value if hasattr(chat.type, "value") else str(chat.type)
+        if chat_type == "channel" and not getattr(member, "can_post_messages", False):
+            return web.json_response({"ok": False, "error": "channel_post_permission_required"}, status=400)
+        title = (chat.title or chat.username or str(chat.id))[:200]
+        username = chat.username
+        async with pool.acquire() as conn:
+            await conn.execute("""
+                INSERT INTO pr_chat_targets(chat_id,title,username,chat_type,is_active,
+                    permission_confirmed,added_by)
+                VALUES($1,$2,$3,$4,TRUE,TRUE,$5)
+                ON CONFLICT(chat_id) DO UPDATE SET
+                    title=EXCLUDED.title,username=EXCLUDED.username,chat_type=EXCLUDED.chat_type,
+                    is_active=TRUE,permission_confirmed=TRUE,added_by=EXCLUDED.added_by,
+                    updated_at=NOW()
+            """, chat.id, title, username, chat_type, admin_id)
+        return web.json_response({"ok": True, "chat_id": int(chat.id), "title": title})
+
+    if action in ("toggle", "delete"):
+        try:
+            chat_id = int(data.get("chat_id", 0))
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "invalid_chat_id"}, status=400)
+        async with pool.acquire() as conn:
+            if action == "delete":
+                changed = await conn.fetchval(
+                    "DELETE FROM pr_chat_targets WHERE chat_id=$1 RETURNING chat_id", chat_id
+                )
+            else:
+                changed = await conn.fetchval("""
+                    UPDATE pr_chat_targets SET is_active=NOT is_active,updated_at=NOW()
+                    WHERE chat_id=$1 RETURNING chat_id
+                """, chat_id)
+        if not changed:
+            return web.json_response({"ok": False, "error": "chat_not_found"}, status=404)
+        return web.json_response({"ok": True, "chat_id": int(changed)})
+    return web.json_response({"ok": False, "error": "invalid_action"}, status=400)
 
 
 async def miniapp_admin_pr_manage_api(request):
@@ -8408,6 +8587,8 @@ app.router.add_post("/miniapp/pass/premium/purchase", miniapp_pass_premium_purch
 app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
 app.router.add_get("/miniapp/admin/pr", miniapp_admin_pr_api)
 app.router.add_post("/miniapp/admin/pr/manage", miniapp_admin_pr_manage_api)
+app.router.add_get("/miniapp/admin/pr/chats", miniapp_admin_pr_chats_api)
+app.router.add_post("/miniapp/admin/pr/chats/manage", miniapp_admin_pr_chats_manage_api)
 app.router.add_get("/pr/{code}", pr_campaign_redirect)
 app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
 app.router.add_get("/miniapp/admin/audit-log", miniapp_admin_audit_log_api)
