@@ -873,6 +873,15 @@ async def init_db():
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS blocked_users (
+                user_id BIGINT PRIMARY KEY,
+                blocked_by BIGINT NOT NULL,
+                reason TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_blocked_users_created ON blocked_users(created_at DESC)")
 
         await conn.execute("""
             INSERT INTO store_settings(setting_key, setting_value)
@@ -914,6 +923,16 @@ async def init_db():
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_case_openings_user_id_id ON case_openings(user_id, id DESC)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_promo_redemptions_user_code ON promo_redemptions(user_id, promo_code)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_system_health_errors_created ON system_health_events(created_at DESC) WHERE status IN ('error', 'failed', 'critical')")
+
+async def record_system_event(component: str, status: str, details: str):
+    if not pool:
+        return
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO system_health_events(component,status,details) VALUES($1,$2,$3)",
+            str(component)[:80], str(status)[:20], str(details)[:1000]
+        )
+
 
 async def add_user_notification(user_id: int, title: str, body: str):
     async with pool.acquire() as conn:
@@ -5412,6 +5431,104 @@ async def miniapp_admin_users_api(request):
     ]})
 
 
+async def miniapp_admin_customers_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    query = str(request.query.get("q", "")).strip()
+    if len(query) < 2:
+        return web.json_response({"ok": True, "users": []})
+    async with pool.acquire() as conn:
+        if query.startswith("@"):
+            username = query[1:].strip().lstrip("@")
+            rows = await conn.fetch("""
+                SELECT t.user_id, t.username, t.first_name, t.last_name,
+                       COALESCE(b.balance,0) AS balance,
+                       COALESCE(l.points,0) AS points, p.vip_until,
+                       bu.user_id IS NOT NULL AS is_blocked,
+                       (SELECT COUNT(*) FROM store_orders o WHERE o.user_id=t.user_id) AS orders_count,
+                       (SELECT COALESCE(SUM(o.total_amount),0) FROM store_orders o WHERE o.user_id=t.user_id AND o.paid_at IS NOT NULL) AS spent
+                FROM telegram_users t
+                LEFT JOIN user_balances b ON b.user_id=t.user_id
+                LEFT JOIN loyalty_accounts l ON l.user_id=t.user_id
+                LEFT JOIN user_profiles p ON p.user_id=t.user_id
+                LEFT JOIN blocked_users bu ON bu.user_id=t.user_id
+                WHERE LOWER(t.username) LIKE LOWER($1)
+                ORDER BY t.updated_at DESC LIMIT 20
+            """, username + "%")
+        else:
+            try:
+                target_id = int(query)
+            except ValueError:
+                return web.json_response({"ok": False, "error": "invalid_query"}, status=400)
+            rows = await conn.fetch("""
+                SELECT x.user_id, u.username, u.first_name, u.last_name,
+                       COALESCE(b.balance,0) AS balance,
+                       COALESCE(l.points,0) AS points, p.vip_until,
+                       bu.user_id IS NOT NULL AS is_blocked,
+                       (SELECT COUNT(*) FROM store_orders o WHERE o.user_id=x.user_id) AS orders_count,
+                       (SELECT COALESCE(SUM(o.total_amount),0) FROM store_orders o WHERE o.user_id=x.user_id AND o.paid_at IS NOT NULL) AS spent
+                FROM (SELECT $1::BIGINT AS user_id) x
+                LEFT JOIN telegram_users u ON u.user_id=x.user_id
+                LEFT JOIN user_balances b ON b.user_id=x.user_id
+                LEFT JOIN loyalty_accounts l ON l.user_id=x.user_id
+                LEFT JOIN user_profiles p ON p.user_id=x.user_id
+                LEFT JOIN blocked_users bu ON bu.user_id=x.user_id
+                WHERE u.user_id IS NOT NULL OR b.user_id IS NOT NULL OR p.user_id IS NOT NULL
+                   OR EXISTS(SELECT 1 FROM store_orders WHERE user_id=x.user_id)
+            """, target_id)
+    return web.json_response({"ok": True, "users": [{
+        "user_id": int(r["user_id"]),
+        "username": r["username"],
+        "name": " ".join(x for x in (r["first_name"], r["last_name"]) if x),
+        "balance": int(r["balance"] or 0),
+        "points": int(r["points"] or 0),
+        "vip_until": r["vip_until"].isoformat() if r["vip_until"] else None,
+        "is_blocked": bool(r["is_blocked"]),
+        "orders_count": int(r["orders_count"] or 0),
+        "spent": int(r["spent"] or 0)
+    } for r in rows]})
+
+
+async def miniapp_admin_customer_manage_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData") if isinstance(data, dict) else None)
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    try:
+        target_id = int(data.get("user_id", 0))
+    except (TypeError, ValueError):
+        target_id = 0
+    action = data.get("action")
+    if target_id <= 0 or action not in ("block", "unblock"):
+        return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
+    if target_id == OWNER_ADMIN_ID or target_id in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "cannot_change_admin"}, status=400)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if action == "block":
+                await conn.execute("""
+                    INSERT INTO blocked_users(user_id, blocked_by, reason)
+                    VALUES($1,$2,$3)
+                    ON CONFLICT(user_id) DO UPDATE SET blocked_by=EXCLUDED.blocked_by,
+                        reason=EXCLUDED.reason, created_at=NOW()
+                """, target_id, admin_id, str(data.get("reason", ""))[:300])
+            else:
+                await conn.execute("DELETE FROM blocked_users WHERE user_id=$1", target_id)
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id,action,details) VALUES($1,$2,$3)",
+                admin_id, "customer_" + action, f"user_id={target_id}"
+            )
+    return web.json_response({"ok": True, "action": action, "user_id": target_id})
+
+
 async def miniapp_admin_users_manage_api(request):
     try:
         data = await request.json()
@@ -5607,6 +5724,12 @@ async def telegram_webhook(request):
         update.event_type
     )
 
+    event_user = update.event_from_user
+    if event_user and event_user.id not in ADMIN_IDS:
+        async with pool.acquire() as conn:
+            blocked = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM blocked_users WHERE user_id=$1)", event_user.id)
+        if blocked:
+            return web.Response(text="OK")
     await dp.feed_update(bot, update)
 
     duration = time.monotonic() - start_time
@@ -5619,7 +5742,41 @@ async def telegram_webhook(request):
     return web.Response(text="OK")
 
 
-app = web.Application(client_max_size=12 * 1024 * 1024)
+@web.middleware
+async def customer_access_middleware(request, handler):
+    if request.path.startswith("/miniapp/") and "/admin/" not in request.path:
+        init_data = request.query.get("initData", "")
+        if request.method == "POST" and not init_data:
+            try:
+                payload = await request.json()
+                if isinstance(payload, dict):
+                    init_data = payload.get("initData", "")
+            except Exception:
+                pass
+        user_id = validate_telegram_init_data(init_data)
+        if user_id and user_id not in ADMIN_IDS:
+            async with pool.acquire() as conn:
+                blocked = await conn.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM blocked_users WHERE user_id=$1)", user_id
+                )
+            if blocked:
+                return web.json_response({"ok": False, "error": "account_blocked"}, status=403)
+    try:
+        response = await handler(request)
+        if response.status >= 500 and request.path not in ("/", "/health"):
+            await record_system_event("http", "error", f"{request.method} {request.path} returned HTTP {response.status}")
+        return response
+    except web.HTTPException:
+        raise
+    except Exception as exc:
+        try:
+            await record_system_event("http", "critical", f"{request.method} {request.path}: {type(exc).__name__}: {str(exc)[:500]}")
+        except Exception:
+            logging.exception("Could not persist HTTP error event")
+        raise
+
+
+app = web.Application(client_max_size=12 * 1024 * 1024, middlewares=[customer_access_middleware])
 app.router.add_get("/", health)
 app.router.add_get("/health", health_check)
 app.router.add_get("/miniapp/data", miniapp_data_api)
@@ -5628,6 +5785,8 @@ app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
 app.router.add_post("/miniapp/admin/settings", miniapp_admin_settings_api)
 app.router.add_post("/miniapp/reviews", miniapp_review_submit_api)
 app.router.add_get("/miniapp/admin/users", miniapp_admin_users_api)
+app.router.add_get("/miniapp/admin/customers", miniapp_admin_customers_api)
+app.router.add_post("/miniapp/admin/customers/manage", miniapp_admin_customer_manage_api)
 app.router.add_post("/miniapp/admin/users/manage", miniapp_admin_users_manage_api)
 app.router.add_get("/miniapp/admin/reviews", miniapp_admin_reviews_api)
 app.router.add_post("/miniapp/admin/reviews/moderate", miniapp_admin_review_moderate_api)
