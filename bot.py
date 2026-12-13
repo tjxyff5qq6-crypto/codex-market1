@@ -6751,45 +6751,66 @@ async def miniapp_admin_pr_discover_api(request):
         ("ChatCrawler · PR и брендинг", "https://chatcrawler.app/ru/c/t/marketing/pr_branding/groups?lang=ru"),
     ]
     found = {}
-    timeout = aiohttp.ClientTimeout(total=18, connect=7)
-    headers = {"User-Agent": "DIGITAL-AI-PR-Machine/1.0 (+public-catalog-discovery)"}
+    diagnostics = []
+    timeout = aiohttp.ClientTimeout(total=25, connect=8)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (compatible; DIGITAL-AI-PR-Machine/1.0)",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "ru,en-US;q=0.8,en;q=0.6",
+    }
     try:
         async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
             for source_name, source_url in sources:
+                stat = {"source": source_name, "url": source_url, "http_status": None,
+                        "page_chars": 0, "handles_found": 0, "accepted": 0, "error": None}
                 try:
                     async with session.get(source_url, allow_redirects=True) as response:
+                        stat["http_status"] = response.status
+                        stat["final_url"] = str(response.url)
                         if response.status != 200:
-                            logging.warning("PR discovery source %s returned HTTP %s", source_url, response.status)
+                            stat["error"] = "HTTP " + str(response.status)
+                            diagnostics.append(stat)
                             continue
                         page = await response.text(errors="ignore")
-                    # Catalog cards contain public Telegram handles. Keep only likely
-                    # mutual-promo/marketing communities and exclude unrelated risky niches.
-                    for match in re.finditer(r"@([A-Za-z][A-Za-z0-9_]{4,31})", page):
+                    stat["page_chars"] = len(page)
+                    matches = list(re.finditer(r"@([A-Za-z][A-Za-z0-9_]{4,31})", page))
+                    stat["handles_found"] = len(matches)
+
+                    # These are already category-specific marketing pages. Do not
+                    # require marketing keywords near each handle: nearby cards can
+                    # otherwise incorrectly filter valid groups.
+                    for match in matches:
                         username = match.group(1)
-                        context = unescape(re.sub(r"<[^>]+>", " ", page[max(0, match.start()-650):match.end()+650]))
-                        context = re.sub(r"\s+", " ", context).strip()
+                        context = unescape(re.sub(
+                            r"<[^>]+>", " ",
+                            page[max(0, match.start()-180):match.end()+180]
+                        ))
+                        context = re.sub(r"\\s+", " ", context).strip()
                         lowered = context.lower()
                         if any(word in lowered for word in (
                             "casino", "gambling", "betting", "adult", "onlyfans",
-                            "crypto", "forex", "шок-контент", "казино", "ставки",
-                            "18+", "порно", "крипто", "инвестицион"
+                            "казино", "ставки", "18+", "порно", "вебкам"
                         )):
                             continue
-                        if not any(word in lowered for word in (
-                            "marketing", "advertis", "promotion", "smm", "community",
-                            "взаим", "пиар", "реклам", "продвиж", "маркетинг",
-                            "telegram advertising", "pr & branding"
-                        )):
+                        key = username.lower()
+                        if key in found:
                             continue
-                        found.setdefault(username.lower(), {
+                        found[key] = {
                             "username": username,
                             "url": "https://t.me/" + username,
                             "source": source_name,
                             "source_url": source_url,
                             "description": context[:360]
-                        })
+                        }
+                        stat["accepted"] += 1
+                        if len(found) >= 60:
+                            break
                 except Exception as source_exc:
-                    logging.warning("PR discovery failed for %s: %s", source_url, str(source_exc)[:250])
+                    stat["error"] = str(source_exc)[:220]
+                    logging.warning("PR discovery failed for %s: %s", source_url, stat["error"])
+                diagnostics.append(stat)
+                if len(found) >= 60:
+                    break
     except Exception as exc:
         logging.exception("PR discovery request failed")
         return web.json_response({"ok": False, "error": "discovery_unavailable",
@@ -6798,9 +6819,10 @@ async def miniapp_admin_pr_discover_api(request):
     candidates = list(found.values())[:60]
     return web.json_response({
         "ok": True,
-        "source_count": len(sources),
+        "source_count": len(diagnostics),
         "count": len(candidates),
         "candidates": candidates,
+        "diagnostics": diagnostics,
         "notice": "Это публичные кандидаты из каталога, а не подтверждённые рекламные площадки. Проверь правила и получи согласие администратора."
     })
 
