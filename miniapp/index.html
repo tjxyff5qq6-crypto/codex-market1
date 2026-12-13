@@ -51,6 +51,33 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 
 .chat-message{max-width:88%;padding:10px 12px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;font-size:14px}.chat-message.user{align-self:flex-end;background:#49316f;border:1px solid #7450a5}.chat-message.admin{align-self:flex-start;background:#202033;border:1px solid #39364f}.chat-meta{font-size:10px;color:#c0bad0;margin-top:5px}.chat-empty{color:var(--muted);text-align:center;padding:25px 8px;font-size:13px}
 .faq-list{display:grid;gap:9px}.faq-item{border:1px solid var(--line);border-radius:13px;background:#171624;overflow:hidden}.faq-item summary{padding:13px 14px;cursor:pointer;font-weight:650;list-style:none}.faq-item summary::-webkit-details-marker{display:none}.faq-item summary:after{content:"＋";float:right;color:var(--muted)}.faq-item[open] summary:after{content:"−"}.faq-answer{padding:0 14px 14px;color:var(--muted);font-size:13px;line-height:1.55;white-space:pre-wrap}.faq-admin-item{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:9px;background:#171624}.faq-admin-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.faq-admin-actions button{width:auto;margin:0;padding:8px 10px;flex:1}
+
+/* DIGITAL PASS — две игровые горизонтальные дорожки */
+.pass-tracks-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:18px}
+.pass-track-hint{font-size:10px;color:var(--muted)}
+.pass-track-block{border:1px solid var(--line);border-radius:15px;padding:12px;margin-top:12px;background:linear-gradient(145deg,#191827,#12111c);overflow:hidden}
+.pass-track-block.free-track{border-color:#5b536f}
+.pass-track-block.premium-track{border-color:#a47a42;background:linear-gradient(145deg,#282016,#171521)}
+.pass-track-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:11px;font-weight:800;font-size:13px;letter-spacing:.04em}
+.pass-track-title small{font-size:10px;font-weight:500;color:var(--muted);letter-spacing:0}
+.pass-track-scroll{display:flex;gap:9px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;padding:2px 2px 12px;scrollbar-width:thin;scrollbar-color:#66527f transparent;-webkit-overflow-scrolling:touch}
+.pass-level-card{flex:0 0 112px;min-height:124px;border:1px solid #49445c;border-radius:12px;background:#201e2c;padding:9px;display:flex;flex-direction:column;gap:7px;scroll-snap-align:start;position:relative}
+.premium-track .pass-level-card{background:#282219;border-color:#66502e}
+.pass-level-card.is-current{outline:2px solid #b99ae8;outline-offset:1px}
+.premium-track .pass-level-card.is-current{outline-color:#e2bc70}
+.pass-level-card.is-unlocked{border-color:#718b73}
+.pass-level-card.is-locked{opacity:.68}
+.pass-level-top{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--muted)}
+.pass-level-number{font-size:14px;font-weight:850;color:var(--text)}
+.pass-level-reward{margin-top:auto;min-height:45px;border-radius:8px;background:#2d293b;padding:7px 5px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:11px;line-height:1.25;font-weight:650}
+.premium-track .pass-level-reward{background:#40321e;color:#f2d69d}
+.pass-level-state{font-size:9px;color:var(--muted);text-align:center}
+.pass-premium-buy{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;padding-top:11px;border-top:1px solid #66502e}
+.pass-premium-buy strong{font-size:12px}
+.pass-premium-buy .note{font-size:10px;margin-top:3px}
+.pass-premium-buy button{flex:0 0 auto;width:auto;margin:0;padding:9px 12px;font-size:11px}
+.pass-track-loading{font-size:12px;color:var(--muted);padding:16px}
+@media(max-width:380px){.pass-level-card{flex-basis:100px}.pass-premium-buy{align-items:flex-start;flex-direction:column}.pass-premium-buy button{width:100%}}
 </style>
 </head>
 <body>
@@ -267,9 +294,26 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div style="height:10px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="passXpBar" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px"></div></div>
 <div class="section">Задания</div>
 <div id="passTasks" class="order-meta">Загрузка заданий…</div>
-<div class="section">Две линейки наград</div>
-<div class="order"><div class="name">🆓 FREE PASS</div><div class="note">Бесплатная линейка доступна всем участникам сезона.</div><div class="order-meta" id="passFreeTrack">30 уровней · награды открываются по мере прогресса.</div></div>
-<div class="order"><div class="name">⭐ PREMIUM PASS</div><div class="note" id="passPremiumStatus">Дополнительная линейка наград на весь сезон.</div><div class="total"><span>Стоимость</span><strong>399 ₽</strong></div><button class="secondary" id="passPremiumButton" disabled>Скоро будет доступно</button></div>
+<div class="pass-tracks-heading">
+ <div class="section">Линейки наград</div>
+ <div class="pass-track-hint">Листай уровни по горизонтали →</div>
+</div>
+<div class="pass-track-block free-track">
+ <div class="pass-track-title"><span>🆓 FREE PASS</span><small>Бесплатная линейка</small></div>
+ <div class="pass-track-scroll" id="passFreeTrack" aria-label="Линейка FREE PASS">
+  <div class="pass-track-loading">Загружаем уровни…</div>
+ </div>
+</div>
+<div class="pass-track-block premium-track">
+ <div class="pass-track-title"><span>👑 PREMIUM PASS</span><small id="passPremiumTrackLabel">Дополнительные награды</small></div>
+ <div class="pass-track-scroll" id="passPremiumTrack" aria-label="Линейка PREMIUM PASS">
+  <div class="pass-track-loading">Загружаем уровни…</div>
+ </div>
+ <div class="pass-premium-buy">
+  <div><strong>Открой все 30 премиальных наград</strong><div class="note" id="passPremiumStatus">Доступ на весь сезон, включая уже достигнутые уровни.</div></div>
+  <button class="secondary" id="passPremiumButton" disabled>Premium · 399 ₽</button>
+ </div>
+</div>
 <div class="note" id="passMessage">Прогресс и задания сохраняются на сервере.</div>
 </div><div class="card"><div class="eyebrow">🎯 ЗАДАНИЯ И ДОСТИЖЕНИЯ</div><div class="section">Мои достижения</div><div id="achievementsList" class="order-meta">Загрузка достижений…</div><div class="section">Приглашай друзей</div><div class="order-meta" id="refLink">Загрузка…</div><button class="secondary" id="copyRef">Скопировать ссылку</button><div class="note" id="refStats"></div></div>
 <div class="card"><div class="eyebrow">🏆 УРОВЕНЬ ПОКУПАТЕЛЯ</div><div class="price" id="vipTier">🥉 Bronze</div><div class="note" id="vipSpend">Оплачено: —</div><div style="height:9px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="tierProgress" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px;transition:width .25s"></div></div><div class="note" id="tierNext">До следующего уровня: —</div><div class="order-meta" style="margin-top:10px">🥉 Bronze — от 0 ₽ · x1,3<br>🥈 Silver — от 3 000 ₽ · x1,6<br>🥇 Gold — от 7 500 ₽ · x1,7<br>💎 Platinum — от 15 000 ₽ · x2 и приоритетная поддержка</div></div>
@@ -358,9 +402,32 @@ async function loadDigitalPass(){
    const xp=document.createElement("div");xp.className="total";xp.textContent="Награда: "+task.xp+" XP";
    item.append(title,desc,xp);tasks.append(item);
   });
-  $("#passPremiumStatus").textContent=p.premium_unlocked?"⭐ Premium Pass активирован до конца сезона.":"Откроет вторую линейку наград на весь сезон.";
-  $("#passPremiumButton").textContent=p.premium_unlocked?"Premium Pass активен":"Premium Pass · 399 ₽";
+  $("#passPremiumStatus").textContent=p.premium_unlocked?"⭐ Premium Pass активирован до конца сезона.":"Откроет вторую линейку на весь сезон, включая уже достигнутые уровни.";
+  $("#passPremiumTrackLabel").textContent=p.premium_unlocked?"Премиум открыт":"Доступ после покупки · 399 ₽";
+  $("#passPremiumButton").textContent=p.premium_unlocked?"Premium активен":"Открыть за 399 ₽";
   $("#passPremiumButton").disabled=true;
+  const renderTrack=(containerId,isPremium)=>{
+   const root=$("#"+containerId);root.replaceChildren();
+   for(let level=1;level<=30;level++){
+    const unlocked=Number(p.level||1)>=level;
+    const current=Number(p.level||1)===level;
+    const card=document.createElement("div");
+    card.className="pass-level-card "+(unlocked?"is-unlocked":"is-locked")+(current?" is-current":"");
+    const top=document.createElement("div");top.className="pass-level-top";
+    const num=document.createElement("span");num.className="pass-level-number";num.textContent="УР. "+level;
+    const state=document.createElement("span");state.textContent=unlocked?"✓":"🔒";
+    top.append(num,state);
+    const reward=document.createElement("div");reward.className="pass-level-reward";
+    reward.textContent=isPremium?"PREMIUM":"FREE";
+    const status=document.createElement("div");status.className="pass-level-state";
+    status.textContent=unlocked?(isPremium&&!p.premium_unlocked?"Уровень открыт · нужен Premium":"Уровень доступен"):"Нужно "+level+" ур.";
+    card.append(top,reward,status);root.append(card);
+   }
+   const currentCard=root.querySelector(".is-current");
+   if(currentCard&&containerId==="passFreeTrack")currentCard.scrollIntoView({block:"nearest",inline:"center",behavior:"smooth"});
+  };
+  renderTrack("passFreeTrack",false);
+  renderTrack("passPremiumTrack",true);
   message.textContent=p.daily_claimed?"Ежедневное задание выполнено — XP начислены.":"Открой Mini App завтра, чтобы получить ежедневные XP.";
  }catch(e){tasks.textContent="Не удалось загрузить задания: "+e.message;message.textContent="Попробуй обновить страницу.";}
 }
