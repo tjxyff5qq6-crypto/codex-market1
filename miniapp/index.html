@@ -1544,13 +1544,15 @@ function renderTopupPayment(result){
    const backToMenu=document.createElement("button");
    backToMenu.className="secondary";
    backToMenu.textContent="↩ Вернуться в меню";
-   backToMenu.style.marginTop="10px";
+   backToMenu.style.margin="0 0 12px";
+   backToMenu.style.width="100%";
    backToMenu.addEventListener("click",()=>{
     closeTopupModal();
     show("shop");
     loadData(true);
    });
-   root.append(backToMenu);
+   root.prepend(backToMenu);
+   root.scrollTop=0;
    const transactionId=Number(result.transaction_id);
    const checkStatus=async()=>{
     try{
