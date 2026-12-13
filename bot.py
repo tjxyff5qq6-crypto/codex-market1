@@ -6897,11 +6897,23 @@ async def miniapp_admin_pr_chats_manage_api(request):
         except Exception as exc:
             return web.json_response({"ok": False, "error": "chat_check_failed",
                 "detail": str(exc)[:250]}, status=400)
-        if member.status not in ("administrator", "creator"):
-            return web.json_response({"ok": False, "error": "bot_must_be_admin"}, status=400)
         chat_type = chat.type.value if hasattr(chat.type, "value") else str(chat.type)
-        if chat_type == "channel" and not getattr(member, "can_post_messages", False):
-            return web.json_response({"ok": False, "error": "channel_post_permission_required"}, status=400)
+        if chat_type == "channel":
+            # In broadcast channels Telegram requires the bot to be an admin
+            # with the explicit right to publish messages.
+            if member.status not in ("administrator", "creator"):
+                return web.json_response({"ok": False, "error": "bot_must_be_channel_admin"}, status=400)
+            if not getattr(member, "can_post_messages", False):
+                return web.json_response({"ok": False, "error": "channel_post_permission_required"}, status=400)
+        else:
+            # In groups/supergroups a bot may post as an ordinary member.
+            # It only needs to be present and not restricted from sending messages.
+            if member.status == "left" or member.status == "kicked":
+                return web.json_response({"ok": False, "error": "bot_must_be_added_to_group"}, status=400)
+            if member.status == "restricted" and not getattr(member, "can_send_messages", False):
+                return web.json_response({"ok": False, "error": "bot_cannot_send_messages"}, status=400)
+            if member.status not in ("member", "administrator", "creator", "restricted"):
+                return web.json_response({"ok": False, "error": "bot_must_be_added_to_group"}, status=400)
         title = (chat.title or chat.username or str(chat.id))[:200]
         username = chat.username
         async with pool.acquire() as conn:
