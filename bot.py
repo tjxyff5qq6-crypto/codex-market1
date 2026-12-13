@@ -5194,7 +5194,7 @@ async def miniapp_vip_order_api(request):
     return web.json_response({
         "ok": True, "method": "bank", "order_id": int(order_id),
         "subtotal": 350, "discount": 0, "total": 350,
-        "bank": {"name": "АЛЬФА БАНК", "card": "XXXX XXXX XXXX XXXX", "recipient": "IVAN IVANOV"}
+        "bank": {"name": "АЛЬФА БАНК", "card": TOPUP_CARD_NUMBER or "Реквизиты не настроены", "recipient": "IVAN IVANOV"}
     })
 
 
