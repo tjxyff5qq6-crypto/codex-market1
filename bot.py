@@ -5068,6 +5068,34 @@ async def miniapp_balance_topup_api(request):
     })
 
 
+async def miniapp_balance_topup_status_api(request):
+    user_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    try:
+        transaction_id = int(request.query.get("transaction_id", "0"))
+    except (TypeError, ValueError):
+        transaction_id = 0
+    if transaction_id <= 0:
+        return web.json_response({"ok": False, "error": "invalid_transaction_id"}, status=400)
+    async with pool.acquire() as conn:
+        tx = await conn.fetchrow("""
+            SELECT id, amount, status
+            FROM balance_transactions
+            WHERE id=$1 AND user_id=$2 AND transaction_type='deposit'
+        """, transaction_id, user_id)
+        balance = await conn.fetchval(
+            "SELECT balance FROM user_balances WHERE user_id=$1", user_id
+        )
+    if not tx:
+        return web.json_response({"ok": False, "error": "topup_not_found"}, status=404)
+    return web.json_response({
+        "ok": True, "transaction_id": int(tx["id"]),
+        "amount": int(tx["amount"]), "status": tx["status"],
+        "balance": int(balance or 0)
+    })
+
+
 async def miniapp_balance_topup_receipt_api(request):
     user_id = validate_telegram_init_data(request.query.get("initData", ""))
     if user_id is None:
@@ -6233,6 +6261,7 @@ app.router.add_post("/miniapp/support", miniapp_support_api)
 app.router.add_get("/miniapp/support/chat", miniapp_support_chat_api)
 app.router.add_post("/miniapp/tokens/import", miniapp_tokens_import_api)
 app.router.add_post("/miniapp/balance/topup", miniapp_balance_topup_api)
+app.router.add_get("/miniapp/balance/topup/status", miniapp_balance_topup_status_api)
 app.router.add_post("/miniapp/balance/topup/receipt", miniapp_balance_topup_receipt_api)
 app.router.add_post("/miniapp/admin/balance-credit", miniapp_admin_balance_credit_api)
 app.router.add_post("/miniapp/admin/broadcast", miniapp_admin_broadcast_api)
