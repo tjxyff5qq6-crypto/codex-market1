@@ -747,7 +747,7 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
 <button class="order-filter" data-order-filter="Выполнен">Завершены <span id="orderCountDone">0</span></button>
 <button class="order-filter" data-order-filter="Отменён">Отменены <span id="orderCountCancelled">0</span></button>
 <button class="order-filter" data-order-filter="Ожидает оплаты">Пополнения ожидают <span id="orderCountTopupPending">0</span></button>
-<button class="order-filter" data-order-filter="Чек отправлен · На проверке">Чеки на проверке <span id="orderCountTopupReview">0</span></button>
+<button class="order-filter" data-order-filter="На проверке">Чеки на проверке <span id="orderCountTopupReview">0</span></button>
 <button class="order-filter" data-order-filter="Зачислено">Зачислены <span id="orderCountTopupCompleted">0</span></button>
 <button class="order-filter" data-order-filter="Отклонено">Отклонены <span id="orderCountTopupRejected">0</span></button>
 </div>
@@ -1038,10 +1038,10 @@ passTasksToggle?.addEventListener("click",()=>{
  passTasksToggle.textContent=opening?"📋 Скрыть задания":"📋 Открыть задания";
 });
 let cachedOrders=[],activeOrderFilter="all";
-const orderStatusClass={"Новый":"status-new","Оплачен":"status-paid","В обработке":"status-processing","Готов":"status-ready","Выполнен":"status-done","Отменён":"status-cancelled","Ожидает оплаты":"status-new","Чек отправлен · На проверке":"status-processing","Зачислено":"status-done","Отклонено":"status-cancelled"};
+const orderStatusClass={"Новый":"status-new","Оплачен":"status-paid","В обработке":"status-processing","Готов":"status-ready","Выполнен":"status-done","Отменён":"status-cancelled","Ожидает оплаты":"status-new","На проверке":"status-processing","Зачислено":"status-done","Отклонено":"status-cancelled"};
 function renderOrders(){
  const list=$("#ordersList");list.replaceChildren();
- const counts={"Новый":0,"Оплачен":0,"В обработке":0,"Готов":0,"Выполнен":0,"Отменён":0,"Ожидает оплаты":0,"Чек отправлен · На проверке":0,"Зачислено":0,"Отклонено":0};
+ const counts={"Новый":0,"Оплачен":0,"В обработке":0,"Готов":0,"Выполнен":0,"Отменён":0,"Ожидает оплаты":0,"На проверке":0,"Зачислено":0,"Отклонено":0};
  cachedOrders.forEach(o=>{if(Object.prototype.hasOwnProperty.call(counts,o.status))counts[o.status]++;});
  $("#orderCountAll").textContent=cachedOrders.length;
  $("#orderCountNew").textContent=counts["Новый"];
@@ -1051,7 +1051,7 @@ function renderOrders(){
  $("#orderCountDone").textContent=counts["Выполнен"];
  $("#orderCountCancelled").textContent=counts["Отменён"];
  $("#orderCountTopupPending").textContent=counts["Ожидает оплаты"];
- $("#orderCountTopupReview").textContent=counts["Чек отправлен · На проверке"];
+ $("#orderCountTopupReview").textContent=counts["На проверке"];
  $("#orderCountTopupCompleted").textContent=counts["Зачислено"];
  $("#orderCountTopupRejected").textContent=counts["Отклонено"];
  const visible=activeOrderFilter==="all"?cachedOrders:cachedOrders.filter(o=>o.status===activeOrderFilter);
