@@ -2479,17 +2479,33 @@ async def process_topup_amount(callback: CallbackQuery):
     user_id = callback.from_user.id
 
     async with pool.acquire() as conn:
+        lifetime_spent = int(await conn.fetchval("""
+            SELECT COALESCE(SUM(total_amount),0) FROM store_orders
+            WHERE user_id=$1 AND paid_at IS NOT NULL
+        """, user_id) or 0)
+        tier_name, multiplier = (
+            ("Platinum", 1.50) if lifetime_spent >= 15000 else
+            ("Gold", 1.40) if lifetime_spent >= 7500 else
+            ("Silver", 1.30) if lifetime_spent >= 3000 else
+            ("Bronze", 1.20)
+        )
+        vip_active = bool(await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM user_profiles WHERE user_id=$1 AND vip_until>NOW())",
+            user_id
+        ))
+        if vip_active:
+            multiplier += 0.15
+        credited_amount = int(amount * multiplier)
+        bonus_amount = credited_amount - amount
         transaction_id = await conn.fetchval("""
             INSERT INTO balance_transactions (
-                user_id,
-                amount,
-                transaction_type,
-                status,
-                description
+                user_id, amount, bonus_amount, credited_amount, bonus_multiplier,
+                transaction_type, status, description
             )
-            VALUES ($1, $2, 'deposit', 'pending', $3)
+            VALUES ($1, $2, $3, $4, $5, 'deposit', 'pending', $6)
             RETURNING id
-        """, user_id, amount, "Пополнение баланса")
+        """, user_id, amount, bonus_amount, credited_amount, multiplier,
+            "Пополнение баланса")
 
     await safe_edit_text(callback.message, 
         f"🔴 ALFA BANK\n"
@@ -2498,7 +2514,9 @@ async def process_topup_amount(callback: CallbackQuery):
         f"🏦 Банк: АЛЬФА БАНК\n"
         f"💳 Карта: XXXX XXXX XXXX XXXX\n"
         f"👤 Получатель: IVAN IVANOV\n\n"
-        f"💰 Сумма: {amount} ₽\n"
+        f"💰 Перевод: {amount} ₽\n"
+        f"🎁 Бонус: {bonus_amount} ₽ ({tier_name}{' + VIP' if vip_active else ''}, x{multiplier:g})\n"
+        f"💳 К зачислению: {credited_amount} ₽\n"
         f"🧾 Заявка №{transaction_id}\n\n"
         f"Отправка подтверждения доступна\n\n"
     )
@@ -2520,7 +2538,9 @@ async def process_topup_amount(callback: CallbackQuery):
         f"🆕 Новая заявка на пополнение!\n\n"
         f"🧾 Заявка №{transaction_id}\n"
         f"👤 Пользователь: {user_id}\n"
-        f"💰 Сумма: {amount} ₽\n"
+        f"💰 Перевод: {amount} ₽\n"
+        f"🎁 Бонус: {bonus_amount} ₽ ({tier_name}{' + VIP' if vip_active else ''}, x{multiplier:g})\n"
+        f"💳 К зачислению: {credited_amount} ₽\n"
         f"⏳ Статус: ожидает проверки\n\n",
         reply_markup=keyboard
     )
@@ -2547,12 +2567,14 @@ async def topup_approve(callback: CallbackQuery):
                 WHERE id = $1
                   AND transaction_type = 'deposit'
                   AND status = 'pending'
-                RETURNING user_id, amount
+                RETURNING user_id, amount, bonus_amount, credited_amount
             """, transaction_id)
 
             if transaction:
                 user_id = transaction["user_id"]
-                amount = transaction["amount"]
+                amount = int(transaction["amount"])
+                bonus_amount = int(transaction["bonus_amount"] or 0)
+                credited_amount = int(transaction["credited_amount"] or amount)
 
                 await conn.execute("""
                     INSERT INTO user_balances (user_id)
@@ -2565,7 +2587,7 @@ async def topup_approve(callback: CallbackQuery):
                         updated_at = NOW()
                     WHERE user_id = $1
                     RETURNING balance
-                """, user_id, amount)
+                """, user_id, credited_amount)
 
     if not transaction:
         await safe_edit_text(callback.message, 
@@ -2578,14 +2600,18 @@ async def topup_approve(callback: CallbackQuery):
         user_id,
         f"✅ БАЛАНС ПОПОЛНЕН!\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"💰 Зачислено: {amount} ₽\n"
+        f"💰 Перевод: {amount} ₽\n"
+        f"🎁 Бонус: {bonus_amount} ₽\n"
+        f"✅ Зачислено: {credited_amount} ₽\n"
         f"💳 Новый баланс: {new_balance} ₽\n\n"
     )
 
     await safe_edit_text(callback.message, 
         f"✅ ЗАЯВКА №{transaction_id} ОДОБРЕНА\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"💰 Зачислено: {amount} ₽\n"
+        f"💰 Перевод: {amount} ₽\n"
+        f"🎁 Бонус: {bonus_amount} ₽\n"
+        f"✅ Зачислено: {credited_amount} ₽\n"
         f"💳 Баланс пользователя: {new_balance} ₽"
     )
 
@@ -5383,17 +5409,17 @@ async def miniapp_balance_topup_api(request):
                     WHERE user_id=$1 AND paid_at IS NOT NULL
                 """, user_id) or 0)
                 tier_name, multiplier = (
-                    ("Platinum", 2.0) if lifetime_spent >= 15000 else
-                    ("Gold", 1.7) if lifetime_spent >= 7500 else
-                    ("Silver", 1.6) if lifetime_spent >= 3000 else
-                    ("Bronze", 1.2)
+                    ("Platinum", 1.50) if lifetime_spent >= 15000 else
+                    ("Gold", 1.40) if lifetime_spent >= 7500 else
+                    ("Silver", 1.30) if lifetime_spent >= 3000 else
+                    ("Bronze", 1.20)
                 )
                 vip_active = bool(await conn.fetchval(
                     "SELECT EXISTS(SELECT 1 FROM user_profiles WHERE user_id=$1 AND vip_until>NOW())",
                     user_id
                 ))
                 if vip_active:
-                    multiplier *= 2
+                    multiplier += 0.15
                 credited_amount = int(amount * multiplier)
                 bonus_amount = credited_amount - amount
                 transaction_id = await conn.fetchval("""
