@@ -650,6 +650,7 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
 <p class="note">Автопоиск открытых групп и чатов по публичным каталогам. Найденные варианты требуют ручной проверки правил и разрешения администратора.</p>
 <button class="cta" id="prDiscoverButton">🔎 Найти рекламные площадки</button>
 <div id="prDiscoveryResult" class="note"></div>
+<div id="prMassConnectControls" class="hidden" style="margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:12px"><div class="order-meta" id="prMassConnectCount">Выбрано: 0</div><button class="cta" id="prMassConnectStart" disabled>➕ Начать пакетное подключение</button><div class="order-meta" id="prMassConnectStatus">Выбери группы и открывай их по очереди. После добавления бота вернись сюда и нажми «Следующая».</div><button class="secondary hidden" id="prMassConnectNext">Следующая группа →</button></div>
 <div id="prDiscoveryList" class="order-meta">Нажми «Найти рекламные площадки», чтобы начать поиск.</div>
 <p class="note">Добавляй группы и каналы, где администратор разрешил публикации. Бот должен быть администратором площадки. Внешние чаты без согласия не используются.</p>
 <label class="field-label" for="prChatReference">ПУБЛИЧНАЯ ССЫЛКА, @USERNAME ИЛИ CHAT_ID</label>
@@ -2157,6 +2158,37 @@ async function loadAdminPrChats(){
  }catch(e){root.textContent="Не удалось загрузить площадки: "+e.message;}
 }
 let adminPrLoading=null;
+const prMassSelected=new Map();
+let prMassQueue=[];
+let prMassIndex=0;
+function updatePrMassControls(){
+ const box=$("#prMassConnectControls"),count=$("#prMassConnectCount"),start=$("#prMassConnectStart");
+ if(!box||!count||!start)return;
+ box.classList.toggle("hidden",prMassSelected.size===0&&prMassQueue.length===0);
+ count.textContent="Выбрано площадок: "+prMassSelected.size;
+ start.disabled=prMassSelected.size===0;
+ start.textContent="➕ Начать пакетное подключение ("+prMassSelected.size+")";
+}
+$("#prMassConnectStart")?.addEventListener("click",()=>{
+ prMassQueue=Array.from(prMassSelected.values());prMassIndex=0;
+ const status=$("#prMassConnectStatus"),next=$("#prMassConnectNext");
+ if(!prMassQueue.length)return;
+ status.textContent="Очередь: "+prMassQueue.length+" групп. Открываем первую. После добавления бота вернись сюда и нажми «Следующая группа».";
+ next.classList.remove("hidden");next.textContent="Открыть первую группу →";
+ next.onclick=()=>openNextPrMassGroup();
+});
+function openNextPrMassGroup(){
+ const status=$("#prMassConnectStatus"),next=$("#prMassConnectNext");
+ if(prMassIndex>=prMassQueue.length){
+  status.textContent="Очередь завершена. Проверь группы в списке подключённых чатов.";
+  next.classList.add("hidden");return;
+ }
+ const item=prMassQueue[prMassIndex];
+ status.textContent="Группа "+(prMassIndex+1)+" из "+prMassQueue.length+": @"+item.username+". Добавь бота в Telegram, затем нажми «Следующая группа».";
+ window.open(item.url,"_blank","noopener");
+ prMassIndex++;
+ next.textContent=prMassIndex<prMassQueue.length?"Следующая группа →":"Завершить очередь";
+}
 async function loadAdminPr(){
  const root=$("#prCampaignsList");if(!root)return;if(adminPrLoading)return adminPrLoading;
  root.textContent="Загружаем кампании…";
@@ -2203,6 +2235,7 @@ $("#prDiscoverButton").addEventListener("click",async()=>{
     root.textContent="Каталог не вернул подходящих записей. Диагностика источников:\n"+(details||"Нет диагностических данных.");
     return;
    }
+  prMassSelected.clear();prMassQueue=[];prMassIndex=0;updatePrMassControls();
   data.candidates.forEach(item=>{
    const card=document.createElement("div");card.className="order";card.style.marginTop="8px";
    const head=document.createElement("div");head.className="order-head";
@@ -2210,9 +2243,12 @@ $("#prDiscoverButton").addEventListener("click",async()=>{
    const status=document.createElement("span");status.className="status status-new";status.textContent="На проверке";head.append(name,status);
    const desc=document.createElement("div");desc.className="order-meta";desc.textContent=item.source+" · "+item.description;
    const actions=document.createElement("div");actions.className="faq-admin-actions";
+   const pickLabel=document.createElement("label");pickLabel.style.cssText="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0";
+   const pick=document.createElement("input");pick.type="checkbox";pick.checked=prMassSelected.has(item.username);pick.addEventListener("change",()=>{if(pick.checked)prMassSelected.set(item.username,item);else prMassSelected.delete(item.username);updatePrMassControls();});
+   pickLabel.append(pick,document.createTextNode("Включить в пакетное подключение"));
    const open=document.createElement("button");open.className="secondary";open.textContent="Открыть группу";open.addEventListener("click",()=>window.open(item.url,"_blank","noopener"));
    const use=document.createElement("button");use.className="secondary";use.textContent="Проверить подключение";use.addEventListener("click",()=>{$("#prChatReference").value="@"+item.username;$("#prChatPermission").scrollIntoView({behavior:"smooth",block:"center"});});
-   actions.append(open,use);card.append(head,desc,actions);root.append(card);
+   actions.append(open,use);card.append(head,desc,pickLabel,actions);root.append(card);
   });
  }catch(e){out.textContent="Не удалось выполнить поиск: "+e.message;out.className="note error";root.textContent="Попробуй повторить поиск позже.";}
  finally{btn.disabled=false;btn.textContent="🔎 Найти рекламные площадки";}
