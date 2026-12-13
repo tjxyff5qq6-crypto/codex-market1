@@ -47,6 +47,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .status.status-done{color:#9be7ad;background:#21452c}
 .status.status-cancelled{color:#ffaaaa;background:#4a252b}
 .order-date{font-size:10px;color:var(--muted);margin-top:7px}
+.admin-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}.admin-tab{border:1px solid var(--line);background:#171624;color:var(--muted);border-radius:11px;padding:10px 4px;font-size:11px;font-weight:850}.admin-tab.active{background:#30204e;border-color:#7951b5;color:#e5d8ff}.admin-panel{margin-top:10px}.stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat-tile{background:#171624;border:1px solid var(--line);border-radius:12px;padding:11px;min-width:0}.stat-tile small{display:block;color:var(--muted);font-size:10px}.stat-tile strong{display:block;font-size:17px;margin-top:5px;overflow-wrap:anywhere}.admin-line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:12px}.review-box{margin-top:10px;padding:11px;border:1px solid #60458b;border-radius:12px;background:#211a30}.review-stars{display:flex;gap:5px;margin:8px 0}.review-stars button{flex:1;padding:8px 2px;border:1px solid var(--line);border-radius:9px;background:#171624;color:#f3cf79}.review-stars button.active{background:#49351d;border-color:#a67b3b}.review-box textarea{width:100%;min-height:65px;background:#11101b;border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--text);margin:6px 0}
 
 .chat-message{max-width:88%;padding:10px 12px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;font-size:14px}.chat-message.user{align-self:flex-end;background:#49316f;border:1px solid #7450a5}.chat-message.admin{align-self:flex-start;background:#202033;border:1px solid #39364f}.chat-meta{font-size:10px;color:#c0bad0;margin-top:5px}.chat-empty{color:var(--muted);text-align:center;padding:25px 8px;font-size:13px}
 </style>
@@ -76,7 +77,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <p class="note">Оплата с внутреннего баланса или банковским переводом. Все заказы сохраняются в личном кабинете.</p>
 </div>
 <div id="shopReviewsPane" class="hidden"><div class="card"><div class="eyebrow">ОТЗЫВЫ ПОКУПАТЕЛЕЙ</div><div class="name">Мнение клиентов DIGITAL AI</div><div id="shopReviewsList" class="order-meta">Загрузка отзывов…</div></div></div>
-<div id="shopAdminPane" class="hidden"><div class="card"><div class="eyebrow">DIGITAL AI · ADMIN</div><div class="name">Панель управления</div><p class="note">Инструменты доступны только администраторам.</p></div><div id="adminToolsContainer"></div></div>
+<div id="shopAdminPane" class="hidden"><div class="card"><div class="eyebrow">DIGITAL AI · ADMIN</div><div class="name">Центр управления</div><p class="note">Аналитика, состояние сервиса и инструменты магазина.</p><div class="admin-tabs"><button class="admin-tab active" data-admin-tab="tools">Инструменты</button><button class="admin-tab" data-admin-tab="analytics">Аналитика</button><button class="admin-tab" data-admin-tab="system">Система</button></div></div><div id="adminToolsPane" class="admin-panel"><div id="adminToolsContainer"></div></div><div id="adminAnalyticsPane" class="admin-panel hidden"><div class="card"><div class="section">Продажи и выручка</div><div id="analyticsSales" class="stat-grid"><div class="empty">Загружаем…</div></div><div class="section">Заказы и клиенты</div><div id="analyticsOrders"></div><div class="section">Баланс и лояльность</div><div id="analyticsLoyalty"></div><div class="section">Промокоды, отзывы и кейсы</div><div id="analyticsEngagement"></div></div><div class="card"><div class="section">Настройки магазина</div><label class="field-label" for="adminPrice">ЦЕНА CODEX ЗА 1 ШТ., ₽</label><input id="adminPrice" type="number" min="1" max="1000000" step="1" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px"><label class="admin-line"><span>Продажи включены</span><input id="adminSalesEnabled" type="checkbox" style="width:20px;height:20px"></label><button class="cta" id="saveAdminSettings">Сохранить настройки</button><div id="adminSettingsResult" class="note"></div></div></div><div id="adminSystemPane" class="admin-panel hidden"><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div class="section">Мониторинг в реальном времени</div><button class="secondary" id="refreshSystem" style="width:auto;margin:0;padding:8px 10px">↻</button></div><div id="systemStatus" class="stat-grid"><div class="empty">Проверяем…</div></div><div id="systemDetails"></div><div class="note" id="systemCheckedAt">Проверка ещё не выполнена.</div></div></div></div>
 <div id="adminTokenImport" class="card hidden">
 <div class="eyebrow">ADMIN · ЗАЩИЩЁННЫЙ ИМПОРТ</div>
 <div class="section">Загрузка токенов Codex</div>
@@ -333,6 +334,18 @@ function renderOrders(){
    });
    el.append(btn);
   }
+   if(order.status==="Выполнен"&&!order.has_review){
+    const review=document.createElement("div");review.className="review-box";
+    const prompt=document.createElement("div");prompt.textContent="Заказ получен? Оцени покупку:";review.append(prompt);
+    const stars=document.createElement("div");stars.className="review-stars";let selectedRating=5;
+    for(let score=1;score<=5;score++){const star=document.createElement("button");star.type="button";star.textContent="★";star.classList.toggle("active",score===selectedRating);star.addEventListener("click",()=>{selectedRating=score;[...stars.children].forEach((node,index)=>node.classList.toggle("active",index<score));});stars.append(star);}
+    review.append(stars);
+    const comment=document.createElement("textarea");comment.maxLength=1000;comment.placeholder="Комментарий (необязательно)…";review.append(comment);
+    const send=document.createElement("button");send.className="secondary";send.textContent="Отправить отзыв";
+    const result=document.createElement("div");result.className="note";
+    send.addEventListener("click",async()=>{send.disabled=true;send.textContent="Отправляем…";try{await api("/miniapp/reviews",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order_id:order.id,rating:selectedRating,comment:comment.value})});result.textContent="Спасибо! Отзыв отправлен на модерацию.";result.className="note success";order.has_review=true;send.remove();}catch(e){result.textContent=e.message==="review_exists"?"Отзыв на этот заказ уже отправлен.":"Не удалось отправить отзыв: "+e.message;result.className="note error";send.disabled=false;send.textContent="Отправить отзыв";}});
+    review.append(send,result);el.append(review);
+   }else if(order.status==="Выполнен"&&order.has_review){const done=document.createElement("div");done.className="note success";done.textContent="✓ Отзыв уже отправлен";el.append(done);}
   list.append(el);
  });
 }
