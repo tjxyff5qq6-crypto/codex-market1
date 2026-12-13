@@ -34,6 +34,19 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .offer-card{border:1px solid #61458b;background:linear-gradient(145deg,#251b3a,#171523);border-radius:17px;padding:14px;margin:10px 0}
 .offer-code{font-weight:900;letter-spacing:1px;color:#d8c2ff}.offer-discount{font-size:14px;font-weight:800;color:#8fe0b0;margin:8px 0}
 .shop-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:0 0 14px}.shop-tab{min-width:0;border:1px solid var(--line);border-radius:12px;background:#171624;color:var(--muted);padding:11px 5px;font-size:12px;font-weight:800}.shop-tab.active{color:#e5d8ff;background:#2a1d40;border-color:#7951b5}#adminToolsContainer>.card{margin-bottom:12px}
+.order-filters{display:flex;gap:7px;overflow-x:auto;padding:2px 1px 10px;margin:0 0 7px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.order-filters::-webkit-scrollbar{display:none}
+.order-filter{flex:0 0 auto;display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:22px;background:#171624;color:var(--muted);padding:9px 11px;font-size:11px;font-weight:800;white-space:nowrap}
+.order-filter span{min-width:18px;height:18px;display:inline-grid;place-items:center;border-radius:10px;background:#292638;color:#c8c1d8;font-size:10px}
+.order-filter.active{background:#30204e;border-color:#7951b5;color:#e5d8ff}
+.order-filter.active span{background:#7951b5;color:white}
+.status.status-new{color:#ffd58a;background:#49351d}
+.status.status-paid{color:#9ed0ff;background:#1d354d}
+.status.status-processing{color:#d5b2ff;background:#382650}
+.status.status-ready{color:#9be4d0;background:#1c4039}
+.status.status-done{color:#9be7ad;background:#21452c}
+.status.status-cancelled{color:#ffaaaa;background:#4a252b}
+.order-date{font-size:10px;color:var(--muted);margin-top:7px}
 
 .chat-message{max-width:88%;padding:10px 12px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;font-size:14px}.chat-message.user{align-self:flex-end;background:#49316f;border:1px solid #7450a5}.chat-message.admin{align-self:flex-start;background:#202033;border:1px solid #39364f}.chat-meta{font-size:10px;color:#c0bad0;margin-top:5px}.chat-empty{color:var(--muted);text-align:center;padding:25px 8px;font-size:13px}
 </style>
@@ -147,7 +160,16 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 
 <section id="orders" class="hidden">
 <h1>Мои заказы</h1><p class="sub">История покупок и актуальные статусы.</p>
-<div class="card"><div id="ordersList"><div class="empty">Загружаем заказы…</div></div><button class="secondary" id="refreshOrders">Обновить</button></div>
+<div class="order-filters" id="orderFilters">
+<button class="order-filter active" data-order-filter="all">Все <span id="orderCountAll">0</span></button>
+<button class="order-filter" data-order-filter="Новый">Новые <span id="orderCountNew">0</span></button>
+<button class="order-filter" data-order-filter="Оплачен">Оплачены <span id="orderCountPaid">0</span></button>
+<button class="order-filter" data-order-filter="В обработке">В работе <span id="orderCountProcessing">0</span></button>
+<button class="order-filter" data-order-filter="Готов">Готовы <span id="orderCountReady">0</span></button>
+<button class="order-filter" data-order-filter="Выполнен">Завершены <span id="orderCountDone">0</span></button>
+<button class="order-filter" data-order-filter="Отменён">Отменены <span id="orderCountCancelled">0</span></button>
+</div>
+<div class="card"><div id="ordersList"><div class="empty">Загружаем заказы…</div></div><button class="secondary" id="refreshOrders">↻ Обновить заказы</button></div>
 </section>
 
 <section id="profile" class="hidden">
@@ -277,6 +299,48 @@ async function api(path,options={}){
   if(!response.ok||!result.ok)throw new Error(result.error||("Ошибка HTTP "+response.status));
   return result;
 }
+let cachedOrders=[],activeOrderFilter="all";
+const orderStatusClass={"Новый":"status-new","Оплачен":"status-paid","В обработке":"status-processing","Готов":"status-ready","Выполнен":"status-done","Отменён":"status-cancelled"};
+function renderOrders(){
+ const list=$("#ordersList");list.replaceChildren();
+ const counts={"Новый":0,"Оплачен":0,"В обработке":0,"Готов":0,"Выполнен":0,"Отменён":0};
+ cachedOrders.forEach(o=>{if(Object.prototype.hasOwnProperty.call(counts,o.status))counts[o.status]++;});
+ $("#orderCountAll").textContent=cachedOrders.length;
+ $("#orderCountNew").textContent=counts["Новый"];
+ $("#orderCountPaid").textContent=counts["Оплачен"];
+ $("#orderCountProcessing").textContent=counts["В обработке"];
+ $("#orderCountReady").textContent=counts["Готов"];
+ $("#orderCountDone").textContent=counts["Выполнен"];
+ $("#orderCountCancelled").textContent=counts["Отменён"];
+ const visible=activeOrderFilter==="all"?cachedOrders:cachedOrders.filter(o=>o.status===activeOrderFilter);
+ if(!visible.length){const empty=document.createElement("div");empty.className="empty";empty.textContent=cachedOrders.length?"В этой категории заказов пока нет.":"Заказов пока нет";list.append(empty);return;}
+ visible.forEach(order=>{
+  const el=document.createElement("div");el.className="order";
+  const head=document.createElement("div");head.className="order-head";
+  const id=document.createElement("span");id.textContent="Заказ №"+order.id;
+  const status=document.createElement("span");status.className="status "+(orderStatusClass[order.status]||"");status.textContent=order.status;
+  head.append(id,status);el.append(head);
+  const meta=document.createElement("div");meta.className="order-meta";
+  meta.textContent=order.product+" · "+order.quantity+" шт. · "+money(order.total)+" · "+(order.payment_method==="bank"?"Банковский перевод":"Баланс")+(order.promo_code?" · промокод "+order.promo_code:"");
+  el.append(meta);
+  if(order.created_at){const date=document.createElement("div");date.className="order-date";date.textContent=new Date(order.created_at).toLocaleString("ru-RU");el.append(date);}
+  if(order.needs_receipt){
+   const btn=document.createElement("button");btn.className="secondary";btn.textContent="Загрузить чек";
+   btn.addEventListener("click",async()=>{
+    currentOrder=order.id;
+    try{const data=await api("/miniapp/data");$("#bankName").textContent=data.bank.name;$("#bankCard").textContent=data.bank.card;$("#bankRecipient").textContent=data.bank.recipient;}catch(e){}
+    $("#bankOrder").textContent="#"+order.id;$("#bankTotal").textContent=money(order.total);$("#receiptMessage").textContent="";$("#receiptMessage").className="note";show("payment");
+   });
+   el.append(btn);
+  }
+  list.append(el);
+ });
+}
+document.querySelectorAll(".order-filter").forEach(btn=>btn.addEventListener("click",()=>{
+ activeOrderFilter=btn.dataset.orderFilter;
+ document.querySelectorAll(".order-filter").forEach(x=>x.classList.toggle("active",x===btn));
+ renderOrders();
+}));
 async function loadData(){
   try{
     const data=await api("/miniapp/data");
@@ -391,32 +455,7 @@ async function loadData(){
       else data.cases.history.forEach(item=>{const line=document.createElement("div");line.className="order";line.textContent=(item.type==="daily"?"Бесплатный кейс":"DIGITAL AI PREMIUM")+" · "+item.reward+(item.order_id?" · заказ №"+item.order_id:"");history.append(line);});
     }
     $("#availableBalance").textContent=money(balance);
-    const list=$("#ordersList");list.replaceChildren();
-    if(!data.orders.length){list.innerHTML='<div class="empty">Заказов пока нет</div>';return}
-    data.orders.forEach(order=>{
-      const el=document.createElement("div");el.className="order";
-      const head=document.createElement("div");head.className="order-head";
-      const id=document.createElement("span");id.textContent="Заказ №"+order.id;
-      const status=document.createElement("span");status.className="status";status.textContent=order.status;
-      head.append(id,status);el.append(head);
-      const meta=document.createElement("div");meta.className="order-meta";
-      meta.textContent=order.product+" · "+order.quantity+" шт. · "+money(order.total)+" · "+(order.payment_method==="bank"?"Перевод":"Баланс")+(order.promo_code?" · промокод "+order.promo_code:"");
-      el.append(meta);
-      if(order.needs_receipt){
-        const btn=document.createElement("button");btn.className="secondary";btn.textContent="Загрузить чек";
-        btn.addEventListener("click",async()=>{
-          currentOrder=order.id;
-          try{
-            const data=await api("/miniapp/data");
-            $("#bankName").textContent=data.bank.name;$("#bankCard").textContent=data.bank.card;$("#bankRecipient").textContent=data.bank.recipient;
-          }catch(e){}
-          $("#bankOrder").textContent="#"+order.id;$("#bankTotal").textContent=money(order.total);
-          $("#receiptMessage").textContent="";$("#receiptMessage").className="note";show("payment");
-        });
-        el.append(btn);
-      }
-      list.append(el);
-    });
+    cachedOrders=data.orders||[];renderOrders();
   }catch(e){$("#ordersList").textContent="Не удалось загрузить данные. Открой приложение заново."}
 }
 let adminCreditOperationKey=null;
