@@ -6574,11 +6574,9 @@ async def run_pr_scheduler():
             try:
                 sent = await bot.send_message(
                     PR_CHANNEL_ID,
-                    f"<b>{due['title']}</b>\n\n{due['message']}",
-                    parse_mode="HTML",
+                    f"{due['title']}\\n\\n{due['message']}",
                     disable_web_page_preview=False
-                )
-                async with pool.acquire() as conn:
+                )                async with pool.acquire() as conn:
                     await conn.execute("""
                         UPDATE pr_campaigns
                         SET status='published', published_at=NOW(),
@@ -6611,7 +6609,7 @@ async def pr_campaign_redirect(request):
         """, code)
     if not campaign or not BOT_USERNAME:
         raise web.HTTPNotFound(text="Campaign link not found")
-    raise web.HTTPFound(f"https://t.me/{BOT_USERNAME}?start=pr_{campaign['tracking_code']}")
+    raise web.HTTPFound(location=f"https://t.me/{BOT_USERNAME}?start=pr_{campaign['tracking_code']}")
 
 
 async def miniapp_admin_pr_api(request):
