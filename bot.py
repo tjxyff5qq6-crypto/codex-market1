@@ -4072,6 +4072,13 @@ async def miniapp_data_api(request):
             ORDER BY o.id DESC
             LIMIT 20
         """)
+        review_rows = await conn.fetch("""
+            SELECT product_name, rating, comment, created_at
+            FROM reviews
+            WHERE is_published=TRUE
+            ORDER BY created_at DESC
+            LIMIT 50
+        """)
         case_rows = await conn.fetch("""
             SELECT case_type, reward_label, reward_amount, order_id, created_at
             FROM case_openings WHERE user_id=$1 ORDER BY id DESC LIMIT 20
@@ -4167,6 +4174,12 @@ async def miniapp_data_api(request):
             "discount_percent": int(row["discount_percent"]),
             "expires_at": row["expires_at"].isoformat() if row["expires_at"] else None
         } for row in offer_rows],
+        "reviews": [{
+            "product_name": row["product_name"],
+            "rating": int(row["rating"] or 0),
+            "comment": row["comment"] or "",
+            "created_at": row["created_at"].isoformat() if row["created_at"] else None
+        } for row in review_rows],
         "cases": {
             "daily_available": not bool(daily_case_used),
             "paid_price": 300,
