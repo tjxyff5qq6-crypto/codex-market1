@@ -713,24 +713,30 @@ async def init_db():
                         completed_at TIMESTAMPTZ
                     )
                 """)
-                # Add an explicit cancelled state for customer-cancelled pending top-ups.
-                # The versioned constraint makes this migration safe to run on every startup.
-                await conn.execute("""
-                    ALTER TABLE balance_transactions
-                    DROP CONSTRAINT IF EXISTS balance_transactions_status_check
-                """)
+                # Normalize every legacy CHECK constraint that validates status.
+                # Some existing databases retained the original constraint alongside the
+                # versioned one, so drop all status checks before installing one canonical rule.
                 await conn.execute("""
                     DO $migration$
+                    DECLARE
+                        check_row RECORD;
                     BEGIN
-                        IF NOT EXISTS (
-                            SELECT 1 FROM pg_constraint
+                        FOR check_row IN
+                            SELECT conname
+                            FROM pg_constraint
                             WHERE conrelid = 'balance_transactions'::regclass
-                              AND conname = 'balance_transactions_status_check_v2'
-                        ) THEN
-                            ALTER TABLE balance_transactions
-                            ADD CONSTRAINT balance_transactions_status_check_v2
-                            CHECK (status IN ('pending', 'completed', 'rejected', 'cancelled'));
-                        END IF;
+                              AND contype = 'c'
+                              AND pg_get_constraintdef(oid) ILIKE '%status%'
+                        LOOP
+                            EXECUTE format(
+                                'ALTER TABLE balance_transactions DROP CONSTRAINT %I',
+                                check_row.conname
+                            );
+                        END LOOP;
+
+                        ALTER TABLE balance_transactions
+                        ADD CONSTRAINT balance_transactions_status_check
+                        CHECK (status IN ('pending', 'completed', 'rejected', 'cancelled'));
                     END
                     $migration$
                 """)
