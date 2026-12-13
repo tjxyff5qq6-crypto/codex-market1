@@ -25,7 +25,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.dispatcher.event.bases import SkipHandler
 
 from aiogram.types import (
-    Message, CallbackQuery, Update, WebAppInfo, MenuButtonWebApp,
+    Message, CallbackQuery, Update, WebAppInfo, MenuButtonWebApp, ChatMemberUpdated,
     InlineKeyboardMarkup, InlineKeyboardButton,
     LabeledPrice, PreCheckoutQuery, BufferedInputFile
 )
@@ -1682,6 +1682,111 @@ async def notify_admins(text, reply_markup=None):
             )
         except Exception:
             logging.exception("Ошибка уведомления администратора")
+
+
+@dp.my_chat_member()
+async def pr_bot_added_to_group(event: ChatMemberUpdated):
+    """Detect a bot invitation; register as pending until a group admin opts in."""
+    try:
+        chat = event.chat
+        new_status = event.new_chat_member.status
+        if chat.type not in ("group", "supergroup"):
+            return
+        if new_status in ("left", "kicked"):
+            if pool:
+                async with pool.acquire() as conn:
+                    await conn.execute("""
+                        UPDATE pr_chat_targets
+                        SET is_active=FALSE, permission_confirmed=FALSE, updated_at=NOW()
+                        WHERE chat_id=$1
+                    """, chat.id)
+            return
+        if new_status not in ("member", "administrator", "creator", "restricted"):
+            return
+
+        inviter_id = event.from_user.id if event.from_user else None
+        inviter_is_admin = False
+        if inviter_id:
+            try:
+                inviter_member = await bot.get_chat_member(chat.id, inviter_id)
+                inviter_is_admin = inviter_member.status in ("administrator", "creator")
+            except Exception:
+                logging.info("PR group invitation: could not verify inviter for chat_id=%s", chat.id)
+
+        title = (chat.title or chat.username or str(chat.id))[:200]
+        async with pool.acquire() as conn:
+            await conn.execute("""
+                INSERT INTO pr_chat_targets(chat_id,title,username,chat_type,is_active,
+                    permission_confirmed,added_by)
+                VALUES($1,$2,$3,$4,FALSE,FALSE,$5)
+                ON CONFLICT(chat_id) DO UPDATE SET
+                    title=EXCLUDED.title, username=EXCLUDED.username,
+                    chat_type=EXCLUDED.chat_type, updated_at=NOW()
+            """, chat.id, title, chat.username, str(chat.type), inviter_id or 0)
+
+        if inviter_is_admin:
+            await bot.send_message(
+                chat.id,
+                "👋 DIGITAL AI PR MACHINE подключён. Чтобы разрешить рекламные публикации в этой группе, администратор должен отправить /enable_pr_ads. До подтверждения публикаций не будет."
+            )
+        else:
+            logging.info("PR bot added to group pending admin consent: chat_id=%s", chat.id)
+    except Exception:
+        logging.exception("PR bot membership update handler failed")
+
+
+@dp.message(Command("enable_pr_ads"))
+async def pr_enable_ads_in_group(message: Message):
+    if message.chat.type not in ("group", "supergroup"):
+        await message.answer("Эту команду нужно отправить в группе, где разрешена реклама.")
+        return
+    try:
+        member = await bot.get_chat_member(message.chat.id, message.from_user.id)
+    except Exception:
+        await message.answer("Не удалось проверить права администратора.")
+        return
+    if member.status not in ("administrator", "creator"):
+        await message.answer("Включить рекламные публикации может только администратор группы.")
+        return
+    bot_member = await bot.get_chat_member(message.chat.id, (await bot.get_me()).id)
+    if bot_member.status not in ("member", "administrator", "creator"):
+        await message.answer("Сначала добавьте бота в группу и разрешите ему отправлять сообщения.")
+        return
+    title = (message.chat.title or message.chat.username or str(message.chat.id))[:200]
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO pr_chat_targets(chat_id,title,username,chat_type,is_active,
+                permission_confirmed,added_by)
+            VALUES($1,$2,$3,$4,TRUE,TRUE,$5)
+            ON CONFLICT(chat_id) DO UPDATE SET
+                title=EXCLUDED.title, username=EXCLUDED.username,
+                chat_type=EXCLUDED.chat_type, is_active=TRUE,
+                permission_confirmed=TRUE, added_by=EXCLUDED.added_by,
+                updated_at=NOW()
+        """, message.chat.id, title, message.chat.username, str(message.chat.type), message.from_user.id)
+    await message.answer("✅ Рекламные публикации DIGITAL AI разрешены администратором. Группа подключена к PR MACHINE. Отключить: /disable_pr_ads")
+
+
+@dp.message(Command("disable_pr_ads"))
+async def pr_disable_ads_in_group(message: Message):
+    if message.chat.type not in ("group", "supergroup"):
+        await message.answer("Эту команду нужно отправить в группе.")
+        return
+    try:
+        member = await bot.get_chat_member(message.chat.id, message.from_user.id)
+    except Exception:
+        await message.answer("Не удалось проверить права администратора.")
+        return
+    if member.status not in ("administrator", "creator"):
+        await message.answer("Отключить рекламные публикации может только администратор группы.")
+        return
+    async with pool.acquire() as conn:
+        await conn.execute("""
+            UPDATE pr_chat_targets
+            SET is_active=FALSE, permission_confirmed=FALSE, updated_at=NOW()
+            WHERE chat_id=$1
+        """, message.chat.id)
+    await message.answer("Публикации DIGITAL AI в этой группе отключены.")
 
 
 @dp.message(CommandStart())
