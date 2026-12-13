@@ -5004,6 +5004,67 @@ async def miniapp_tokens_import_api(request):
     })
 
 
+async def miniapp_balance_topup_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+
+    try:
+        amount = int(data.get("amount"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_amount"}, status=400)
+    if amount not in (100, 300, 500, 1000, 2000):
+        return web.json_response({"ok": False, "error": "invalid_amount"}, status=400)
+
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock($1)", int(user_id))
+                pending = await conn.fetchrow("""
+                    SELECT id, amount FROM balance_transactions
+                    WHERE user_id=$1 AND transaction_type='deposit' AND status='pending'
+                    ORDER BY id DESC LIMIT 1
+                """, user_id)
+                if pending:
+                    return web.json_response({
+                        "ok": True, "pending": True,
+                        "transaction_id": int(pending["id"]), "amount": int(pending["amount"])
+                    })
+                transaction_id = await conn.fetchval("""
+                    INSERT INTO balance_transactions
+                        (user_id, amount, transaction_type, status, description)
+                    VALUES ($1, $2, 'deposit', 'pending', $3)
+                    RETURNING id
+                """, user_id, amount, "Пополнение баланса из Mini App")
+    except Exception:
+        logging.exception("Mini App balance top-up request failed for user %s", user_id)
+        return web.json_response({"ok": False, "error": "topup_request_failed"}, status=500)
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"topup_approve:{transaction_id}")],
+        [InlineKeyboardButton(text="❌ Отклонить", callback_data=f"topup_reject:{transaction_id}")]
+    ])
+    await notify_admins(
+        "🆕 ЗАЯВКА НА ПОПОЛНЕНИЕ ИЗ MINI APP\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🧾 Заявка №{transaction_id}\n"
+        f"👤 Пользователь: {user_id}\n"
+        f"💰 Сумма: {amount} ₽\n"
+        "⏳ Статус: ожидает проверки",
+        reply_markup=keyboard
+    )
+    return web.json_response({
+        "ok": True, "pending": False, "transaction_id": int(transaction_id), "amount": amount
+    })
+
+
 async def miniapp_admin_balance_credit_api(request):
     try:
         data = await request.json()
@@ -6006,6 +6067,7 @@ app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
 app.router.add_post("/miniapp/support", miniapp_support_api)
 app.router.add_get("/miniapp/support/chat", miniapp_support_chat_api)
 app.router.add_post("/miniapp/tokens/import", miniapp_tokens_import_api)
+app.router.add_post("/miniapp/balance/topup", miniapp_balance_topup_api)
 app.router.add_post("/miniapp/admin/balance-credit", miniapp_admin_balance_credit_api)
 app.router.add_post("/miniapp/admin/broadcast", miniapp_admin_broadcast_api)
 app.router.add_get("/miniapp/admin/broadcast/status", miniapp_admin_broadcast_status_api)
