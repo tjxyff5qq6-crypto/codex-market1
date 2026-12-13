@@ -795,6 +795,7 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
  <div class="order-head"><span>🔔 Уведомления</span><span class="status" id="unreadCount">0 новых</span></div>
  <button class="secondary" id="readAllNotifications">Прочитать все</button>
  <div id="notificationsList" style="margin-top:12px">Загрузка…</div>
+ <button class="secondary hidden" id="toggleAllNotifications" style="width:100%;margin-top:10px">Показать все уведомления</button>
 </div>
 </section>
 <section id="perks" class="hidden">
@@ -1119,6 +1120,7 @@ document.querySelectorAll(".order-filter").forEach(btn=>btn.addEventListener("cl
  document.querySelectorAll(".order-filter").forEach(x=>x.classList.toggle("active",x===btn));
  renderOrders();
 }));
+let notificationsExpanded=false;
 async function loadDataInternal(){
   try{
     const data=await api("/miniapp/data");
@@ -1172,9 +1174,11 @@ async function loadDataInternal(){
      });
     if(data.referral){$("#refLink").textContent=data.referral.link;$("#refStats").textContent="Приглашено: "+data.referral.count+" · Бонусов начислено: "+data.referral.rewarded+" · Бонус за первую завершённую покупку: "+money(data.referral.reward);}
     const notificationList=$("#notificationsList");notificationList.replaceChildren();
+    const allNotifications=data.notifications||[];
     const unread=Number(data.unread_notifications||0);$("#unreadCount").textContent=unread+" новых";
-    if(!data.notifications?.length)notificationList.innerHTML='<div class="empty">Пока уведомлений нет.</div>';
-    else data.notifications.forEach(n=>{
+    const visibleNotifications=notificationsExpanded?allNotifications:allNotifications.slice(0,2);
+    if(!allNotifications.length)notificationList.innerHTML='<div class="empty">Пока уведомлений нет.</div>';
+    else visibleNotifications.forEach(n=>{
       const card=document.createElement("div");card.className="notification"+(n.is_read?"":" unread");
       const title=document.createElement("div");title.className="notification-title";title.textContent=n.title+(n.is_read?"":" · НОВОЕ");
       const body=document.createElement("div");body.className="notification-body";body.textContent=n.body;
@@ -1183,6 +1187,9 @@ async function loadDataInternal(){
       if(!n.is_read){const btn=document.createElement("button");btn.className="secondary";btn.textContent="Прочитать";btn.addEventListener("click",async()=>{try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,notification_id:n.id})});await loadData(true);}catch(e){alert("Не удалось обновить уведомление.");}});card.append(btn);}
       notificationList.append(card);
     });
+    const toggleNotifications=$("#toggleAllNotifications");
+    toggleNotifications.classList.toggle("hidden",allNotifications.length<=2);
+    toggleNotifications.textContent=notificationsExpanded?"Свернуть уведомления":"Показать все уведомления ("+allNotifications.length+")";
     const offers=$("#specialOffersList");offers.replaceChildren();
     if(data.special_offers?.length){
       const heading=document.createElement("div");heading.className="section";heading.textContent="🎁 Специальные предложения";offers.append(heading);
@@ -1616,6 +1623,7 @@ $("#profileTopupAmounts").addEventListener("click",async(event)=>{
 $("#customTopupButton").addEventListener("click",()=>createBalanceTopup(Number($("#customTopupAmount").value)));
 $("#profileOrders").addEventListener("click",()=>show("orders"));
 $("#profileVipDetails").addEventListener("click",()=>show("club"));
+$("#toggleAllNotifications").addEventListener("click",()=>{notificationsExpanded=!notificationsExpanded;loadData(true);});
 $("#readAllNotifications").addEventListener("click",async()=>{
  const btn=$("#readAllNotifications");btn.disabled=true;
  try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData})});await loadData(true);}
