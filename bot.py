@@ -453,6 +453,15 @@ async def init_db():
             ALTER TABLE store_orders
             ADD COLUMN IF NOT EXISTS payment_charge_id TEXT
         """)
+        await conn.execute("""
+            ALTER TABLE store_orders
+            ADD COLUMN IF NOT EXISTS checkout_key TEXT
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_store_orders_checkout_key
+            ON store_orders(checkout_key)
+            WHERE checkout_key IS NOT NULL
+        """)
 
         await conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS
@@ -1549,7 +1558,7 @@ async def bank_payment(callback: CallbackQuery):
         await callback.message.answer("❌ Продажи временно приостановлены.")
         return
 
-    if quantity not in (5, 10, 15, 20) or price <= 0:
+    if quantity not in (5, 10, 15, 20) or quantity < min_quantity or price <= 0:
         await callback.message.answer(
             "❌ Некорректное количество или стоимость товара."
         )
@@ -1560,6 +1569,8 @@ async def bank_payment(callback: CallbackQuery):
 
     order_id = None
     stock_shortage = False
+    duplicate_request = False
+    checkout_key = f"tg:{callback.from_user.id}:{callback.message.chat.id}:{callback.message.message_id}:bank"
     async with pool.acquire() as conn:
         async with conn.transaction():
             stock_row = await conn.fetchrow(
@@ -1569,29 +1580,30 @@ async def bank_payment(callback: CallbackQuery):
             if not stock_row or int(stock_row["stock"]) < quantity:
                 stock_shortage = True
             else:
-                await conn.execute(
-                    "UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1",
-                    key, quantity
-                )
                 order_id = await conn.fetchval("""
                     INSERT INTO store_orders (
-                        user_id,
-                        product_key,
-                        product_name,
-                        payment_method,
-                        quantity,
-                        total_amount
+                        user_id, product_key, product_name, payment_method,
+                        quantity, total_amount, checkout_key
                     )
-                    VALUES ($1, $2, $3, $4, $5, $6)
+                    VALUES ($1, $2, $3, 'bank', $4, $5, $6)
+                    ON CONFLICT (checkout_key) WHERE checkout_key IS NOT NULL DO NOTHING
                     RETURNING id
-                """,
-                    callback.from_user.id,
-                    key,
-                    item["name"],
-                    "bank",
-                    quantity,
-                    total_amount
-                )
+                """, callback.from_user.id, key, item["name"], quantity, total_amount, checkout_key)
+                if order_id is None:
+                    duplicate_request = True
+                    order_id = await conn.fetchval(
+                        "SELECT id FROM store_orders WHERE checkout_key=$1",
+                        checkout_key
+                    )
+                else:
+                    await conn.execute(
+                        "UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1",
+                        key, quantity
+                    )
+
+    if duplicate_request:
+        await callback.message.answer(f"ℹ️ Заказ по этому запросу уже создан: №{order_id}. Повторно остаток не списывался.")
+        return
 
     if stock_shortage:
         await callback.message.answer("❌ Недостаточно товара на складе. Обнови каталог и попробуй снова.")
@@ -1651,6 +1663,8 @@ async def balance_pay(callback: CallbackQuery):
     amount = quantity * price
 
     stock_shortage = False
+    duplicate_request = False
+    checkout_key = f"tg:{user_id}:{callback.message.chat.id}:{callback.message.message_id}:balance"
     async with pool.acquire() as conn:
         async with conn.transaction():
             stock_row = await conn.fetchrow(
@@ -1666,52 +1680,51 @@ async def balance_pay(callback: CallbackQuery):
                     VALUES ($1)
                     ON CONFLICT (user_id) DO NOTHING
                 """, user_id)
-
-                new_balance = await conn.fetchval("""
-                    UPDATE user_balances
-                    SET balance = balance - $2,
-                        updated_at = NOW()
-                    WHERE user_id = $1
-                      AND balance >= $2
-                    RETURNING balance
-                """, user_id, amount)
-
-            if new_balance is not None:
-                await conn.execute(
-                    "UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1",
-                    key, quantity
+                balance_row = await conn.fetchrow(
+                    "SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE",
+                    user_id
                 )
-                order_id = await conn.fetchval("""
-                    INSERT INTO store_orders (
-                        user_id,
-                        product_key,
-                        product_name,
-                        status,
-                        payment_method,
-                        paid_at,
-                        quantity,
-                        total_amount
-                    )
-                    VALUES (
-                        $1, $2, $3,
-                        'new', 'balance', NOW(), $4, $5
-                    )
-                    RETURNING id
-                """,
-                    user_id,
-                    key,
-                    item["name"],
-                    quantity,
-                    amount
-                )
+                if int(balance_row["balance"] or 0) < amount:
+                    new_balance = None
+                else:
+                    order_id = await conn.fetchval("""
+                        INSERT INTO store_orders (
+                            user_id, product_key, product_name, status,
+                            payment_method, paid_at, quantity, total_amount, checkout_key
+                        )
+                        VALUES ($1, $2, $3, 'new', 'balance', NOW(), $4, $5, $6)
+                        ON CONFLICT (checkout_key) WHERE checkout_key IS NOT NULL DO NOTHING
+                        RETURNING id
+                    """, user_id, key, item["name"], quantity, amount, checkout_key)
+                    if order_id is None:
+                        duplicate_request = True
+                        order_id = await conn.fetchval(
+                            "SELECT id FROM store_orders WHERE checkout_key=$1",
+                            checkout_key
+                        )
+                        new_balance = None
+                    else:
+                        new_balance = await conn.fetchval("""
+                            UPDATE user_balances
+                            SET balance = balance - $2, updated_at = NOW()
+                            WHERE user_id = $1 AND balance >= $2
+                            RETURNING balance
+                        """, user_id, amount)
+                        await conn.execute(
+                            "UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1",
+                            key, quantity
+                        )
+                        await conn.execute("""
+                            INSERT INTO balance_transactions (
+                                user_id, amount, transaction_type, status,
+                                description, completed_at
+                            )
+                            VALUES ($1, $2, 'purchase', 'completed', $3, NOW())
+                        """, user_id, amount, f"Покупка заказа №{order_id}")
 
-                await conn.execute("""
-                    INSERT INTO balance_transactions (
-                        user_id, amount, transaction_type, status,
-                        description, completed_at
-                    )
-                    VALUES ($1, $2, 'purchase', 'completed', $3, NOW())
-                """, user_id, amount, f"Покупка заказа №{order_id}")
+    if duplicate_request:
+        await callback.message.answer(f"ℹ️ Заказ по этому запросу уже создан: №{order_id}. Повторного списания не было.")
+        return
 
     if stock_shortage:
         await callback.message.answer("❌ Недостаточно товара на складе. Обнови каталог и попробуй снова.")
