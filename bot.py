@@ -1086,6 +1086,16 @@ async def record_system_event(component: str, status: str, details: str):
             "INSERT INTO system_health_events(component,status,details) VALUES($1,$2,$3)",
             str(component)[:80], str(status)[:20], str(details)[:1000]
         )
+    if str(status).lower() == "critical":
+        try:
+            await notify_admins(
+                "🚨 КРИТИЧЕСКАЯ ПРОБЛЕМА DIGITAL AI\n"
+                f"Компонент: {str(component)[:80]}\n"
+                f"Подробности: {str(details)[:700]}\n"
+                "Открой Центр управления → Система для проверки."
+            )
+        except Exception:
+            logging.exception("Не удалось отправить критическое уведомление администраторам")
 
 
 async def add_user_notification(user_id: int, title: str, body: str):
@@ -3267,18 +3277,40 @@ async def admin_notifications(callback: CallbackQuery):
                    AND receipt_file_id IS NOT NULL) AS receipts,
                 (SELECT COUNT(*) FROM support_tickets WHERE status='open') AS tickets,
                 (SELECT COUNT(*) FROM support_tickets
-                 WHERE status='open' AND priority=TRUE) AS vip_tickets
+                 WHERE status='open' AND priority=TRUE) AS vip_tickets,
+                (SELECT COUNT(*) FROM balance_transactions
+                 WHERE transaction_type='deposit' AND status='pending') AS topups,
+                (SELECT COUNT(*) FROM refund_requests
+                 WHERE status='pending') AS refunds,
+                (SELECT COUNT(*) FROM system_health_events
+                 WHERE status IN ('error','failed','critical')
+                   AND created_at >= NOW()-INTERVAL '24 hours') AS errors,
+                (SELECT COUNT(*) FROM order_deliveries
+                 WHERE delivery_status='failed') AS failed_deliveries
         """)
         orders = counts["orders"]
         receipts = counts["receipts"]
         tickets = counts["tickets"]
         vip_tickets = counts["vip_tickets"]
+        topups = counts["topups"]
+        refunds = counts["refunds"]
+        errors = counts["errors"]
+        failed_deliveries = counts["failed_deliveries"]
     await safe_edit_text(callback.message,
         "🔔 ЦЕНТР УВЕДОМЛЕНИЙ\n━━━━━━━━━━━━━━━━━━\n"
-        f"Новые заказы: {orders}\nЧеки на проверке: {receipts}\nОбращения поддержки: {tickets} (VIP-приоритет: {vip_tickets})",
+        f"📦 Новые заказы: {orders}\n"
+        f"🧾 Чеки на проверке: {receipts}\n"
+        f"💰 Пополнения ожидают проверки: {topups}\n"
+        f"↩️ Новые заявки на возврат: {refunds}\n"
+        f"💬 Открытые обращения: {tickets} (VIP: {vip_tickets})\n"
+        f"⚠️ Ошибки за 24 часа: {errors}\n"
+        f"🚨 Неудачные выдачи: {failed_deliveries}",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📦 Новые заказы", callback_data="admin_new_orders")],
-            [InlineKeyboardButton(text="🧾 Чеки", callback_data="admin_receipts")],
+            [InlineKeyboardButton(text="📦 Новые заказы", callback_data="admin_new_orders"),
+             InlineKeyboardButton(text="🧾 Чеки", callback_data="admin_receipts")],
+            [InlineKeyboardButton(text="💰 Пополнения", web_app=WebAppInfo(url=f"{PUBLIC_URL}/app"))],
+            [InlineKeyboardButton(text="↩️ Возвраты", web_app=WebAppInfo(url=f"{PUBLIC_URL}/app"))],
+            [InlineKeyboardButton(text="⚙️ Состояние системы", web_app=WebAppInfo(url=f"{PUBLIC_URL}/app"))],
             [InlineKeyboardButton(text="⬅️ Админ-панель", callback_data="admin_home")]
         ])
     )
@@ -6630,6 +6662,99 @@ async def miniapp_admin_audit_log_api(request):
         return web.json_response({"ok": False, "error": "audit_log_load_failed"}, status=500)
 
 
+async def miniapp_admin_promos_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT code, discount_percent, max_uses, uses_count, expires_at, is_active
+            FROM promo_codes ORDER BY created_at DESC LIMIT 100
+        """)
+    return web.json_response({"ok": True, "items": [
+        {"code": row["code"], "discount_percent": int(row["discount_percent"]),
+         "max_uses": int(row["max_uses"]), "uses_count": int(row["uses_count"]),
+         "expires_at": row["expires_at"].isoformat() if row["expires_at"] else None,
+         "is_active": bool(row["is_active"])}
+        for row in rows
+    ]})
+
+
+async def miniapp_admin_promos_manage_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+
+    action = str(data.get("action", ""))
+    code = str(data.get("code", "")).strip().upper()
+    if not code or not code.isascii() or not code.replace("_", "").replace("-", "").isalnum() or not 3 <= len(code) <= 32:
+        return web.json_response({"ok": False, "error": "invalid_code"}, status=400)
+
+    async with pool.acquire() as conn:
+        if action in ("create", "update"):
+            try:
+                percent = int(data.get("discount_percent"))
+                max_uses = int(data.get("max_uses"))
+                days = int(data.get("days", 0))
+            except (TypeError, ValueError):
+                return web.json_response({"ok": False, "error": "invalid_promo_values"}, status=400)
+            if not 1 <= percent <= 90 or not 1 <= max_uses <= 100000 or not 0 <= days <= 3650:
+                return web.json_response({"ok": False, "error": "promo_values_out_of_range"}, status=400)
+            if action == "create":
+                created = await conn.fetchval("""
+                    INSERT INTO promo_codes(code, discount_percent, max_uses, expires_at)
+                    VALUES($1, $2, $3,
+                        CASE WHEN $4=0 THEN NULL ELSE NOW()+($4 * INTERVAL '1 day') END)
+                    ON CONFLICT(code) DO NOTHING RETURNING code
+                """, code, percent, max_uses, days)
+                if not created:
+                    return web.json_response({"ok": False, "error": "promo_exists"}, status=409)
+                audit_action = "promo_create"
+                details = f"code={code}; discount={percent}; max_uses={max_uses}; days={days}"
+            else:
+                updated = await conn.fetchval("""
+                    UPDATE promo_codes SET discount_percent=$2, max_uses=$3,
+                        expires_at=CASE WHEN $4=0 THEN NULL ELSE NOW()+($4 * INTERVAL '1 day') END
+                    WHERE code=$1 RETURNING code
+                """, code, percent, max_uses, days)
+                if not updated:
+                    return web.json_response({"ok": False, "error": "promo_not_found"}, status=404)
+                audit_action = "promo_update"
+                details = f"code={code}; discount={percent}; max_uses={max_uses}; days={days}"
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1,$2,$3)",
+                int(admin_id), audit_action, details
+            )
+            return web.json_response({"ok": True, "code": code})
+
+        if action == "toggle":
+            active = await conn.fetchval("""
+                UPDATE promo_codes SET is_active=NOT is_active
+                WHERE code=$1 RETURNING is_active
+            """, code)
+            if active is None:
+                return web.json_response({"ok": False, "error": "promo_not_found"}, status=404)
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1,'promo_toggle',$2)",
+                int(admin_id), f"code={code}; active={bool(active)}"
+            )
+            return web.json_response({"ok": True, "code": code, "is_active": bool(active)})
+
+    return web.json_response({"ok": False, "error": "invalid_action"}, status=400)
+
+
+
+
 async def miniapp_admin_faq_api(request):
     admin_id = validate_telegram_init_data(request.query.get("initData", ""))
     if admin_id is None:
@@ -6990,6 +7115,8 @@ app.router.add_post("/miniapp/refunds", miniapp_refund_request_api)
 app.router.add_get("/miniapp/admin/refunds", miniapp_admin_refunds_api)
 app.router.add_post("/miniapp/admin/refunds/action", miniapp_admin_refund_action_api)
 app.router.add_get("/miniapp/faq", miniapp_faq_api)
+app.router.add_get("/miniapp/admin/promos", miniapp_admin_promos_api)
+app.router.add_post("/miniapp/admin/promos/manage", miniapp_admin_promos_manage_api)
 app.router.add_get("/miniapp/admin/faq", miniapp_admin_faq_api)
 app.router.add_post("/miniapp/admin/faq/manage", miniapp_admin_faq_manage_api)
 app.router.add_get("/miniapp/admin/reviews", miniapp_admin_reviews_api)
