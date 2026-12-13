@@ -38,6 +38,7 @@ WEBHOOK_SECRET = os.environ["WEBHOOK_SECRET"]
 PUBLIC_URL = os.environ["PUBLIC_URL"].rstrip("/")
 PORT = int(os.getenv("PORT", "10000"))
 TOPUP_CARD_NUMBER = os.getenv("TOPUP_CARD_NUMBER", "").strip()
+TOPUP_RECIPIENT_NAME = os.getenv("TOPUP_RECIPIENT_NAME", "").strip()
 DB_POOL_MIN_SIZE = int(os.getenv("DB_POOL_MIN_SIZE", "1"))
 DB_POOL_MAX_SIZE = int(os.getenv("DB_POOL_MAX_SIZE", "10"))
 DB_COMMAND_TIMEOUT = float(os.getenv("DB_COMMAND_TIMEOUT", "30"))
@@ -5467,6 +5468,9 @@ async def miniapp_digital_product_order_api(request):
     if not isinstance(idem, str) or not 16 <= len(idem) <= 80:
         return web.json_response({"ok": False, "error": "invalid_idempotency_key"}, status=400)
     item = DIGITAL_PRODUCTS[key]
+    if method == "bank" and (not TOPUP_CARD_NUMBER or not TOPUP_RECIPIENT_NAME):
+        return web.json_response({"ok": False, "error": "bank_details_not_configured"}, status=503)
+    bank_details = {"name": "АЛЬФА БАНК", "card": TOPUP_CARD_NUMBER, "recipient": TOPUP_RECIPIENT_NAME}
     async with pool.acquire() as conn:
         file_id = await conn.fetchval("SELECT file_id FROM digital_product_files WHERE product_key=$1", key)
         if not file_id:
@@ -5481,7 +5485,7 @@ async def miniapp_digital_product_order_api(request):
                 if existing["payment_method"] == "balance":
                     bal = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
                     return web.json_response({"ok": True, "method": "balance", "order_id": int(existing["id"]), "balance": int(bal or 0), "total": int(existing["total_amount"])})
-                return web.json_response({"ok": True, "method": "bank", "order_id": int(existing["id"]), "total": int(existing["total_amount"]), "bank": {"name": "АЛЬФА БАНК", "card": "XXXX XXXX XXXX XXXX", "recipient": "IVAN IVANOV"}})
+                return web.json_response({"ok": True, "method": "bank", "order_id": int(existing["id"]), "total": int(existing["total_amount"]), "bank": bank_details})
             if method == "balance":
                 await conn.execute("INSERT INTO user_balances(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
                 new_balance = await conn.fetchval(
@@ -5512,7 +5516,7 @@ async def miniapp_digital_product_order_api(request):
     if method == "balance":
         await fulfill_paid_order(order_id)
         return web.json_response({"ok": True, "method": "balance", "order_id": order_id, "balance": int(new_balance), "total": item["price"]})
-    return web.json_response({"ok": True, "method": "bank", "order_id": order_id, "total": item["price"], "bank": {"name": "АЛЬФА БАНК", "card": "XXXX XXXX XXXX XXXX", "recipient": "IVAN IVANOV"}})
+    return web.json_response({"ok": True, "method": "bank", "order_id": order_id, "total": item["price"], "bank": bank_details})
 
 
 async def miniapp_vip_order_api(request):
