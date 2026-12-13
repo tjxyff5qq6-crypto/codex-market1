@@ -963,8 +963,6 @@ async def init_db():
             VALUES('paid_case_enabled', 'false')
             ON CONFLICT(setting_key) DO NOTHING
         """)
-                     time.monotonic() - schema_started,
-                     time.monotonic() - init_started)
 
 async def record_system_event(component: str, status: str, details: str):
     if not pool:
