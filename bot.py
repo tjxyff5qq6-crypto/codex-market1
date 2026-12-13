@@ -5858,7 +5858,13 @@ async def miniapp_admin_customer_manage_api(request):
     action = data.get("action")
     if target_id <= 0 or action not in ("block", "unblock", "edit"):
         return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
-    if target_id == OWNER_ADMIN_ID or target_id in ADMIN_IDS:
+    is_protected_account = target_id == OWNER_ADMIN_ID or target_id in ADMIN_IDS
+    is_owner_editing_self = (
+        action == "edit"
+        and int(admin_id) == OWNER_ADMIN_ID
+        and target_id == OWNER_ADMIN_ID
+    )
+    if is_protected_account and not is_owner_editing_self:
         return web.json_response({"ok": False, "error": "cannot_change_admin"}, status=400)
 
     if action == "edit":
