@@ -157,6 +157,11 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <p class="note">Пополнение баланса пока доступно через существующий раздел бота. Здесь можно посмотреть баланс и историю заказов.</p>
 <button class="cta" id="profileOrders">Мои заказы</button>
 </div>
+<div class="card">
+ <div class="order-head"><span>🔔 Уведомления</span><span class="status" id="unreadCount">0 новых</span></div>
+ <button class="secondary" id="readAllNotifications">Прочитать все</button>
+ <div id="notificationsList" style="margin-top:12px">Загрузка…</div>
+</div>
 </section>
 <section id="perks" class="hidden">
 <h1>Бонусы и VIP</h1><p class="sub">Твой статус, приглашения и достижения.</p><button class="cta" id="openCases">🎁 Открыть кейсы</button>
@@ -181,12 +186,6 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="section">Твоя реферальная ссылка</div><div class="order-meta" id="refLink">Загрузка…</div>
 <button class="cta" id="copyRef">Скопировать ссылку</button>
 <div class="note" id="refStats"></div>
-</div>
-<div class="card">
- <div class="order-head"><span>🔔 Уведомления</span><span class="status" id="unreadCount">0 новых</span></div>
- <button class="secondary" id="readAllNotifications">Прочитать все</button>
- <div id="notificationsList" style="margin-top:12px">Загрузка…</div>
-</div>
 </div>
 </section>
 
