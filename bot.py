@@ -5462,7 +5462,7 @@ async def miniapp_digital_product_order_api(request):
     if user_id is None:
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
     key, method, idem = data.get("key"), data.get("method"), data.get("idempotency_key")
-    if key not in DIGITAL_PRODUCTS or method not in ("balance", "bank"):
+    if not isinstance(key, str) or key not in DIGITAL_PRODUCTS or method not in ("balance", "bank"):
         return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
     if not isinstance(idem, str) or not 16 <= len(idem) <= 80:
         return web.json_response({"ok": False, "error": "invalid_idempotency_key"}, status=400)
@@ -5511,7 +5511,6 @@ async def miniapp_digital_product_order_api(request):
             await conn.execute("INSERT INTO store_order_status_history(order_id,status) VALUES($1,'new')", order_id)
     if method == "balance":
         await fulfill_paid_order(order_id)
-        await audit_admin_action(user_id, "digital_product_purchase", f"order_id={order_id}; product={key}; amount={item['price']}")
         return web.json_response({"ok": True, "method": "balance", "order_id": order_id, "balance": int(new_balance), "total": item["price"]})
     return web.json_response({"ok": True, "method": "bank", "order_id": order_id, "total": item["price"], "bank": {"name": "АЛЬФА БАНК", "card": "XXXX XXXX XXXX XXXX", "recipient": "IVAN IVANOV"}})
 
