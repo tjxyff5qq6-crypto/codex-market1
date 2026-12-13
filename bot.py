@@ -5251,7 +5251,11 @@ async def miniapp_data_api(request):
             } for row in club_redemption_rows]
         },
         "support_tickets": [{"id": row["id"], "message": row["message"], "status": row["status"], "priority": row["priority"]} for row in support_rows],
-        "bank": bank_details
+        "bank": {
+            "name": TOPUP_BANK_NAME,
+            "card": TOPUP_CARD_NUMBER,
+            "recipient": TOPUP_RECIPIENT_NAME
+        }
     })
 
 
