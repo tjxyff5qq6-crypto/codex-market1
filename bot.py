@@ -457,15 +457,476 @@ async def init_db():
     async with pool.acquire() as conn:
         logging.info("DB_INIT: получение соединения завершено за %.2f сек.",
                      time.monotonic() - stage_started)
-        schema_started = time.monotonic()
         await conn.execute("""
-            CREATE TABLE IF NOT EXISTS admin_users (
-                user_id BIGINT PRIMARY KEY,
-                role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('owner','admin')),
-                added_by BIGINT,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
+
+        async with conn.transaction():
+            # Защищаем миграцию от параллельного запуска нескольких экземпляров.
+            await conn.execute("SELECT pg_advisory_xact_lock(731904261)")
+            current_schema_version = await conn.fetchval(
+                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
+            )
+
+            if current_schema_version < 1:
+                schema_started = time.monotonic()
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS admin_users (
+                            user_id BIGINT PRIMARY KEY,
+                            role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('owner','admin')),
+                            added_by BIGINT,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS store_orders (
+                            id BIGSERIAL PRIMARY KEY,
+                            user_id BIGINT NOT NULL,
+                            product_key TEXT NOT NULL,
+                            product_name TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'new',
+                            created_at TIMESTAMPTZ DEFAULT NOW(),
+                            updated_at TIMESTAMPTZ DEFAULT NOW(),
+                            delivery_note TEXT
+                        )
+                    """)
+
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS quantity INTEGER NOT NULL DEFAULT 1
+                    """)
+
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS total_amount BIGINT NOT NULL DEFAULT 0
+                    """)
+
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS payment_charge_id TEXT
+                    """)
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS checkout_key TEXT
+                    """)
+                    await conn.execute("""
+                        CREATE UNIQUE INDEX IF NOT EXISTS idx_store_orders_checkout_key
+                        ON store_orders(checkout_key)
+                        WHERE checkout_key IS NOT NULL
+                    """)
+
+                    await conn.execute("""
+                        CREATE UNIQUE INDEX IF NOT EXISTS
+                        idx_store_orders_payment_charge_id
+                        ON store_orders(payment_charge_id)
+                        WHERE payment_charge_id IS NOT NULL
+                    """)
+
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ
+                    """)
+
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS payment_method TEXT
+                    """)
+
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS receipt_file_id TEXT
+                    """)
+
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
+                    """)
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS points_redeemed BIGINT NOT NULL DEFAULT 0
+                    """)
+
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS store_settings (
+                            setting_key TEXT PRIMARY KEY,
+                            setting_value TEXT NOT NULL
+                        )
+                    """)
+
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS store_order_status_history (
+                            id BIGSERIAL PRIMARY KEY,
+                            order_id BIGINT NOT NULL
+                                REFERENCES store_orders(id) ON DELETE CASCADE,
+                            status TEXT NOT NULL,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS support_message_links (
+                            admin_message_id BIGINT PRIMARY KEY,
+                            user_id BIGINT NOT NULL,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS reviews (
+                            id BIGSERIAL PRIMARY KEY,
+                            order_id BIGINT UNIQUE NOT NULL
+                                REFERENCES store_orders(id) ON DELETE CASCADE,
+                            user_id BIGINT NOT NULL,
+                            product_key TEXT NOT NULL,
+                            product_name TEXT NOT NULL,
+                            rating INTEGER NOT NULL
+                                CHECK (rating BETWEEN 1 AND 5),
+                            comment TEXT,
+                            is_published BOOLEAN NOT NULL DEFAULT FALSE,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+
+                    # Speeds up the admin moderation queue (only unpublished reviews are queried).
+                    await conn.execute("""
+                        CREATE INDEX IF NOT EXISTS idx_reviews_pending_created
+                        ON reviews(created_at ASC) WHERE is_published=FALSE
+                    """)
+
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS user_balances (
+                            user_id BIGINT PRIMARY KEY,
+                            balance BIGINT NOT NULL DEFAULT 0
+                                CHECK (balance >= 0),
+                            updated_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS balance_transactions (
+                            id BIGSERIAL PRIMARY KEY,
+                            user_id BIGINT NOT NULL,
+                            amount BIGINT NOT NULL,
+                            transaction_type TEXT NOT NULL
+                                CHECK (transaction_type IN ('deposit', 'purchase', 'refund')),
+                            status TEXT NOT NULL DEFAULT 'pending'
+                                CHECK (status IN ('pending', 'completed', 'rejected')),
+                            description TEXT,
+                            created_at TIMESTAMPTZ DEFAULT NOW(),
+                            completed_at TIMESTAMPTZ
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS admin_balance_adjustments (
+                            id BIGSERIAL PRIMARY KEY,
+                            operation_key TEXT NOT NULL UNIQUE,
+                            admin_id BIGINT NOT NULL,
+                            target_user_id BIGINT NOT NULL,
+                            amount BIGINT NOT NULL CHECK (amount > 0),
+                            description TEXT,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS bot_user_states (
+                            user_id BIGINT PRIMARY KEY,
+                            state_key TEXT NOT NULL,
+                            state_value TEXT,
+                            updated_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS subtotal_amount BIGINT NOT NULL DEFAULT 0
+                    """)
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS discount_amount BIGINT NOT NULL DEFAULT 0
+                    """)
+                    await conn.execute("""
+                        ALTER TABLE store_orders
+                        ADD COLUMN IF NOT EXISTS promo_code TEXT
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS promo_codes (
+                            code TEXT PRIMARY KEY,
+                            discount_percent INTEGER NOT NULL CHECK (discount_percent BETWEEN 1 AND 90),
+                            max_uses INTEGER NOT NULL CHECK (max_uses > 0),
+                            uses_count INTEGER NOT NULL DEFAULT 0,
+                            expires_at TIMESTAMPTZ,
+                            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                            owner_user_id BIGINT,
+                            product_key TEXT,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS owner_user_id BIGINT")
+                    await conn.execute("ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS product_key TEXT")
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS promo_redemptions (
+                            id BIGSERIAL PRIMARY KEY,
+                            promo_code TEXT NOT NULL REFERENCES promo_codes(code),
+                            user_id BIGINT NOT NULL,
+                            order_id BIGINT NOT NULL UNIQUE REFERENCES store_orders(id) ON DELETE CASCADE,
+                            created_at TIMESTAMPTZ DEFAULT NOW(),
+                            UNIQUE (promo_code, user_id)
+                        )
+                    """)
+
+
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS product_inventory (
+                            product_key TEXT PRIMARY KEY,
+                            stock INTEGER NOT NULL DEFAULT 10000 CHECK (stock >= 0),
+                            updated_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS user_notifications (
+                            id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
+                            title TEXT NOT NULL, body TEXT NOT NULL,
+                            is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS special_offers (
+                            id BIGSERIAL PRIMARY KEY,
+                            promo_code TEXT NOT NULL UNIQUE REFERENCES promo_codes(code) ON DELETE CASCADE,
+                            badge TEXT NOT NULL CHECK (badge IN ('ВЫГОДНО', 'СКИДКА')),
+                            title TEXT NOT NULL,
+                            description TEXT NOT NULL,
+                            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS user_profiles (
+                            user_id BIGINT PRIMARY KEY, referred_by BIGINT,
+                            referral_rewarded BOOLEAN NOT NULL DEFAULT FALSE,
+                            vip_until TIMESTAMPTZ,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS vip_until TIMESTAMPTZ")
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS premium_case_claims (
+                            user_id BIGINT PRIMARY KEY,
+                            order_id BIGINT UNIQUE REFERENCES store_orders(id),
+                            promo_code TEXT UNIQUE,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS loyalty_accounts (
+                            user_id BIGINT PRIMARY KEY,
+                            points BIGINT NOT NULL DEFAULT 0 CHECK (points >= 0),
+                            lifetime_earned BIGINT NOT NULL DEFAULT 0,
+                            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS loyalty_transactions (
+                            id BIGSERIAL PRIMARY KEY,
+                            user_id BIGINT NOT NULL,
+                            points BIGINT NOT NULL,
+                            transaction_type TEXT NOT NULL CHECK (transaction_type IN ('purchase','achievement','redeem','admin')),
+                            description TEXT NOT NULL,
+                            order_id BIGINT UNIQUE REFERENCES store_orders(id),
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS user_achievements (
+                            user_id BIGINT NOT NULL,
+                            achievement_key TEXT NOT NULL,
+                            reward_points BIGINT NOT NULL DEFAULT 0,
+                            unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                            PRIMARY KEY (user_id, achievement_key)
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS admin_broadcast_jobs (
+                            id BIGSERIAL PRIMARY KEY,
+                            admin_id BIGINT NOT NULL,
+                            message TEXT NOT NULL,
+                            status TEXT NOT NULL DEFAULT 'queued',
+                            total INTEGER NOT NULL DEFAULT 0,
+                            sent INTEGER NOT NULL DEFAULT 0,
+                            failed INTEGER NOT NULL DEFAULT 0,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                            finished_at TIMESTAMPTZ
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS telegram_users (
+                            user_id BIGINT PRIMARY KEY,
+                            username TEXT,
+                            first_name TEXT,
+                            last_name TEXT,
+                            updated_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE UNIQUE INDEX IF NOT EXISTS idx_telegram_users_username_lower
+                        ON telegram_users (LOWER(username)) WHERE username IS NOT NULL
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS support_tickets (
+                            id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
+                            message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
+                            priority BOOLEAN NOT NULL DEFAULT FALSE,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS priority BOOLEAN NOT NULL DEFAULT FALSE")
+                    await conn.execute("ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()")
+                    await conn.execute("ALTER TABLE support_message_links ADD COLUMN IF NOT EXISTS ticket_id BIGINT")
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS support_messages (
+                            id BIGSERIAL PRIMARY KEY,
+                            ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+                            sender_type TEXT NOT NULL CHECK (sender_type IN ('user','admin')),
+                            sender_id BIGINT NOT NULL,
+                            message TEXT NOT NULL CHECK (char_length(message) BETWEEN 1 AND 3000),
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_support_messages_ticket_id ON support_messages(ticket_id, id)")
+                    await conn.execute("""
+                        INSERT INTO support_messages (ticket_id, sender_type, sender_id, message, created_at)
+                        SELECT st.id, 'user', st.user_id, st.message, st.created_at
+                        FROM support_tickets st
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM support_messages sm WHERE sm.ticket_id=st.id
+                        )
+                          AND st.message IS NOT NULL AND BTRIM(st.message) <> ''
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS codex_tokens (
+                            id BIGSERIAL PRIMARY KEY,
+                            token_ciphertext TEXT NOT NULL,
+                            token_fingerprint TEXT NOT NULL UNIQUE,
+                            status TEXT NOT NULL DEFAULT 'available'
+                                CHECK (status IN ('available','delivered')),
+                            reserved_order_id BIGINT UNIQUE REFERENCES store_orders(id),
+                            created_at TIMESTAMPTZ DEFAULT NOW(),
+                            delivered_at TIMESTAMPTZ
+                        )
+                    """)
+                    # One order can contain multiple tokens; the old UNIQUE constraint was incorrect.
+                    await conn.execute("""
+                        ALTER TABLE codex_tokens
+                        DROP CONSTRAINT IF EXISTS codex_tokens_reserved_order_id_key
+                    """)
+                    await conn.execute("""
+                        CREATE INDEX IF NOT EXISTS idx_codex_tokens_reserved_order_id
+                        ON codex_tokens(reserved_order_id)
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS order_deliveries (
+                            order_id BIGINT PRIMARY KEY REFERENCES store_orders(id) ON DELETE CASCADE,
+                            user_id BIGINT NOT NULL,
+                            encrypted_payload TEXT NOT NULL,
+                            delivery_status TEXT NOT NULL DEFAULT 'sending'
+                                CHECK (delivery_status IN ('sending','sent','failed')),
+                            created_at TIMESTAMPTZ DEFAULT NOW(),
+                            delivered_at TIMESTAMPTZ
+                        )
+                    """)
+                    await conn.execute("""
+                        UPDATE product_inventory SET stock=0
+                        WHERE product_key='codex' AND stock=10000
+                          AND NOT EXISTS (SELECT 1 FROM codex_tokens)
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS miniapp_idempotency_keys (
+                            user_id BIGINT NOT NULL,
+                            idempotency_key TEXT NOT NULL,
+                            order_id BIGINT REFERENCES store_orders(id),
+                            created_at TIMESTAMPTZ DEFAULT NOW(),
+                            PRIMARY KEY (user_id, idempotency_key)
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS admin_audit_log (
+                            id BIGSERIAL PRIMARY KEY, admin_id BIGINT NOT NULL,
+                            action TEXT NOT NULL, details TEXT,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS system_health_events (
+                            id BIGSERIAL PRIMARY KEY, component TEXT NOT NULL,
+                            status TEXT NOT NULL, details TEXT,
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS blocked_users (
+                            user_id BIGINT PRIMARY KEY,
+                            blocked_by BIGINT NOT NULL,
+                            reason TEXT,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_blocked_users_created ON blocked_users(created_at DESC)")
+
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS case_openings (
+                            id BIGSERIAL PRIMARY KEY,
+                            user_id BIGINT NOT NULL,
+                            case_type TEXT NOT NULL CHECK (case_type IN ('daily','paid')),
+                            reward_label TEXT NOT NULL,
+                            reward_amount BIGINT NOT NULL DEFAULT 0,
+                            order_id BIGINT REFERENCES store_orders(id),
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """)
+                    await conn.execute("""
+                        ALTER TABLE case_openings
+                        ADD COLUMN IF NOT EXISTS opened_day DATE NOT NULL
+                        DEFAULT CURRENT_DATE
+                    """)
+                    # Remove the legacy daily-case index if it was created with a
+                    # non-IMMUTABLE date expression. The replacement indexes plain columns.
+                    await conn.execute("DROP INDEX IF EXISTS idx_case_daily_once")
+                    await conn.execute("""
+                        CREATE UNIQUE INDEX IF NOT EXISTS idx_case_daily_once_v2
+                        ON case_openings(user_id, opened_day)
+                        WHERE case_type='daily'
+                    """)
+
+                    # Query-path indexes for frequently opened user and admin screens.
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_store_orders_user_id_id ON store_orders(user_id, id DESC)")
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_store_orders_status_created ON store_orders(status, created_at DESC)")
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_store_orders_paid_at ON store_orders(paid_at DESC) WHERE paid_at IS NOT NULL")
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_user_notifications_user_id_id ON user_notifications(user_id, id DESC)")
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_support_tickets_user_id_id ON support_tickets(user_id, id DESC)")
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_balance_transactions_user_id_id ON balance_transactions(user_id, id DESC)")
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_case_openings_user_id_id ON case_openings(user_id, id DESC)")
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_promo_redemptions_user_code ON promo_redemptions(user_id, promo_code)")
+                    await conn.execute("CREATE INDEX IF NOT EXISTS idx_system_health_errors_created ON system_health_events(created_at DESC) WHERE status IN ('error', 'failed', 'critical')")
+
+                await conn.execute(
+                    "INSERT INTO schema_migrations(version) VALUES(1) ON CONFLICT DO NOTHING"
+                )
+                logging.info(
+                    "DB_INIT: базовая миграция схемы завершена за %.2f сек.",
+                    time.monotonic() - schema_started
+                )
+            else:
+                logging.info(
+                    "DB_INIT: схема уже актуальна (версия %s), миграции пропущены.",
+                    current_schema_version
+                )
+
+        # Эти операции должны выполняться при каждом запуске, а не только при миграции.
         if OWNER_ADMIN_ID is not None:
             await conn.execute("""
                 INSERT INTO admin_users(user_id, role, added_by)
@@ -482,211 +943,7 @@ async def init_db():
         stored_admin_ids = await conn.fetch("SELECT user_id FROM admin_users")
         ADMIN_IDS.clear()
         ADMIN_IDS.update(int(row["user_id"]) for row in stored_admin_ids)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS store_orders (
-                id BIGSERIAL PRIMARY KEY,
-                user_id BIGINT NOT NULL,
-                product_key TEXT NOT NULL,
-                product_name TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'new',
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                updated_at TIMESTAMPTZ DEFAULT NOW(),
-                delivery_note TEXT
-            )
-        """)
 
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS quantity INTEGER NOT NULL DEFAULT 1
-        """)
-
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS total_amount BIGINT NOT NULL DEFAULT 0
-        """)
-
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS payment_charge_id TEXT
-        """)
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS checkout_key TEXT
-        """)
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_store_orders_checkout_key
-            ON store_orders(checkout_key)
-            WHERE checkout_key IS NOT NULL
-        """)
-
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS
-            idx_store_orders_payment_charge_id
-            ON store_orders(payment_charge_id)
-            WHERE payment_charge_id IS NOT NULL
-        """)
-
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ
-        """)
-
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS payment_method TEXT
-        """)
-
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS receipt_file_id TEXT
-        """)
-
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
-        """)
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS points_redeemed BIGINT NOT NULL DEFAULT 0
-        """)
-
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS store_settings (
-                setting_key TEXT PRIMARY KEY,
-                setting_value TEXT NOT NULL
-            )
-        """)
-
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS store_order_status_history (
-                id BIGSERIAL PRIMARY KEY,
-                order_id BIGINT NOT NULL
-                    REFERENCES store_orders(id) ON DELETE CASCADE,
-                status TEXT NOT NULL,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS support_message_links (
-                admin_message_id BIGINT PRIMARY KEY,
-                user_id BIGINT NOT NULL,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS reviews (
-                id BIGSERIAL PRIMARY KEY,
-                order_id BIGINT UNIQUE NOT NULL
-                    REFERENCES store_orders(id) ON DELETE CASCADE,
-                user_id BIGINT NOT NULL,
-                product_key TEXT NOT NULL,
-                product_name TEXT NOT NULL,
-                rating INTEGER NOT NULL
-                    CHECK (rating BETWEEN 1 AND 5),
-                comment TEXT,
-                is_published BOOLEAN NOT NULL DEFAULT FALSE,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-
-        # Speeds up the admin moderation queue (only unpublished reviews are queried).
-        await conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_reviews_pending_created
-            ON reviews(created_at ASC) WHERE is_published=FALSE
-        """)
-
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS user_balances (
-                user_id BIGINT PRIMARY KEY,
-                balance BIGINT NOT NULL DEFAULT 0
-                    CHECK (balance >= 0),
-                updated_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS balance_transactions (
-                id BIGSERIAL PRIMARY KEY,
-                user_id BIGINT NOT NULL,
-                amount BIGINT NOT NULL,
-                transaction_type TEXT NOT NULL
-                    CHECK (transaction_type IN ('deposit', 'purchase', 'refund')),
-                status TEXT NOT NULL DEFAULT 'pending'
-                    CHECK (status IN ('pending', 'completed', 'rejected')),
-                description TEXT,
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                completed_at TIMESTAMPTZ
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS admin_balance_adjustments (
-                id BIGSERIAL PRIMARY KEY,
-                operation_key TEXT NOT NULL UNIQUE,
-                admin_id BIGINT NOT NULL,
-                target_user_id BIGINT NOT NULL,
-                amount BIGINT NOT NULL CHECK (amount > 0),
-                description TEXT,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS bot_user_states (
-                user_id BIGINT PRIMARY KEY,
-                state_key TEXT NOT NULL,
-                state_value TEXT,
-                updated_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS subtotal_amount BIGINT NOT NULL DEFAULT 0
-        """)
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS discount_amount BIGINT NOT NULL DEFAULT 0
-        """)
-        await conn.execute("""
-            ALTER TABLE store_orders
-            ADD COLUMN IF NOT EXISTS promo_code TEXT
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS promo_codes (
-                code TEXT PRIMARY KEY,
-                discount_percent INTEGER NOT NULL CHECK (discount_percent BETWEEN 1 AND 90),
-                max_uses INTEGER NOT NULL CHECK (max_uses > 0),
-                uses_count INTEGER NOT NULL DEFAULT 0,
-                expires_at TIMESTAMPTZ,
-                is_active BOOLEAN NOT NULL DEFAULT TRUE,
-                owner_user_id BIGINT,
-                product_key TEXT,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS owner_user_id BIGINT")
-        await conn.execute("ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS product_key TEXT")
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS promo_redemptions (
-                id BIGSERIAL PRIMARY KEY,
-                promo_code TEXT NOT NULL REFERENCES promo_codes(code),
-                user_id BIGINT NOT NULL,
-                order_id BIGINT NOT NULL UNIQUE REFERENCES store_orders(id) ON DELETE CASCADE,
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                UNIQUE (promo_code, user_id)
-            )
-        """)
-
-
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS product_inventory (
-                product_key TEXT PRIMARY KEY,
-                stock INTEGER NOT NULL DEFAULT 10000 CHECK (stock >= 0),
-                updated_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
         await conn.execute("""
             INSERT INTO product_inventory (product_key, stock)
             VALUES ('codex', 10000)
@@ -698,241 +955,14 @@ async def init_db():
             ON CONFLICT (setting_key) DO NOTHING
         """)
         await conn.execute("""
-            CREATE TABLE IF NOT EXISTS user_notifications (
-                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
-                title TEXT NOT NULL, body TEXT NOT NULL,
-                is_read BOOLEAN NOT NULL DEFAULT FALSE,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS special_offers (
-                id BIGSERIAL PRIMARY KEY,
-                promo_code TEXT NOT NULL UNIQUE REFERENCES promo_codes(code) ON DELETE CASCADE,
-                badge TEXT NOT NULL CHECK (badge IN ('ВЫГОДНО', 'СКИДКА')),
-                title TEXT NOT NULL,
-                description TEXT NOT NULL,
-                is_active BOOLEAN NOT NULL DEFAULT TRUE,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS user_profiles (
-                user_id BIGINT PRIMARY KEY, referred_by BIGINT,
-                referral_rewarded BOOLEAN NOT NULL DEFAULT FALSE,
-                vip_until TIMESTAMPTZ,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS vip_until TIMESTAMPTZ")
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS premium_case_claims (
-                user_id BIGINT PRIMARY KEY,
-                order_id BIGINT UNIQUE REFERENCES store_orders(id),
-                promo_code TEXT UNIQUE,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS loyalty_accounts (
-                user_id BIGINT PRIMARY KEY,
-                points BIGINT NOT NULL DEFAULT 0 CHECK (points >= 0),
-                lifetime_earned BIGINT NOT NULL DEFAULT 0,
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS loyalty_transactions (
-                id BIGSERIAL PRIMARY KEY,
-                user_id BIGINT NOT NULL,
-                points BIGINT NOT NULL,
-                transaction_type TEXT NOT NULL CHECK (transaction_type IN ('purchase','achievement','redeem','admin')),
-                description TEXT NOT NULL,
-                order_id BIGINT UNIQUE REFERENCES store_orders(id),
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS user_achievements (
-                user_id BIGINT NOT NULL,
-                achievement_key TEXT NOT NULL,
-                reward_points BIGINT NOT NULL DEFAULT 0,
-                unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                PRIMARY KEY (user_id, achievement_key)
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS admin_broadcast_jobs (
-                id BIGSERIAL PRIMARY KEY,
-                admin_id BIGINT NOT NULL,
-                message TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'queued',
-                total INTEGER NOT NULL DEFAULT 0,
-                sent INTEGER NOT NULL DEFAULT 0,
-                failed INTEGER NOT NULL DEFAULT 0,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                finished_at TIMESTAMPTZ
-            )
-        """)
-        await conn.execute("""
             UPDATE admin_broadcast_jobs SET status='interrupted', finished_at=NOW()
             WHERE status IN ('queued','running')
         """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS telegram_users (
-                user_id BIGINT PRIMARY KEY,
-                username TEXT,
-                first_name TEXT,
-                last_name TEXT,
-                updated_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_telegram_users_username_lower
-            ON telegram_users (LOWER(username)) WHERE username IS NOT NULL
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS support_tickets (
-                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
-                message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
-                priority BOOLEAN NOT NULL DEFAULT FALSE,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS priority BOOLEAN NOT NULL DEFAULT FALSE")
-        await conn.execute("ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()")
-        await conn.execute("ALTER TABLE support_message_links ADD COLUMN IF NOT EXISTS ticket_id BIGINT")
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS support_messages (
-                id BIGSERIAL PRIMARY KEY,
-                ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
-                sender_type TEXT NOT NULL CHECK (sender_type IN ('user','admin')),
-                sender_id BIGINT NOT NULL,
-                message TEXT NOT NULL CHECK (char_length(message) BETWEEN 1 AND 3000),
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_support_messages_ticket_id ON support_messages(ticket_id, id)")
-        await conn.execute("""
-            INSERT INTO support_messages (ticket_id, sender_type, sender_id, message, created_at)
-            SELECT st.id, 'user', st.user_id, st.message, st.created_at
-            FROM support_tickets st
-            WHERE NOT EXISTS (
-                SELECT 1 FROM support_messages sm WHERE sm.ticket_id=st.id
-            )
-              AND st.message IS NOT NULL AND BTRIM(st.message) <> ''
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS codex_tokens (
-                id BIGSERIAL PRIMARY KEY,
-                token_ciphertext TEXT NOT NULL,
-                token_fingerprint TEXT NOT NULL UNIQUE,
-                status TEXT NOT NULL DEFAULT 'available'
-                    CHECK (status IN ('available','delivered')),
-                reserved_order_id BIGINT UNIQUE REFERENCES store_orders(id),
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                delivered_at TIMESTAMPTZ
-            )
-        """)
-        # One order can contain multiple tokens; the old UNIQUE constraint was incorrect.
-        await conn.execute("""
-            ALTER TABLE codex_tokens
-            DROP CONSTRAINT IF EXISTS codex_tokens_reserved_order_id_key
-        """)
-        await conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_codex_tokens_reserved_order_id
-            ON codex_tokens(reserved_order_id)
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS order_deliveries (
-                order_id BIGINT PRIMARY KEY REFERENCES store_orders(id) ON DELETE CASCADE,
-                user_id BIGINT NOT NULL,
-                encrypted_payload TEXT NOT NULL,
-                delivery_status TEXT NOT NULL DEFAULT 'sending'
-                    CHECK (delivery_status IN ('sending','sent','failed')),
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                delivered_at TIMESTAMPTZ
-            )
-        """)
-        await conn.execute("""
-            UPDATE product_inventory SET stock=0
-            WHERE product_key='codex' AND stock=10000
-              AND NOT EXISTS (SELECT 1 FROM codex_tokens)
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS miniapp_idempotency_keys (
-                user_id BIGINT NOT NULL,
-                idempotency_key TEXT NOT NULL,
-                order_id BIGINT REFERENCES store_orders(id),
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                PRIMARY KEY (user_id, idempotency_key)
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS admin_audit_log (
-                id BIGSERIAL PRIMARY KEY, admin_id BIGINT NOT NULL,
-                action TEXT NOT NULL, details TEXT,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS system_health_events (
-                id BIGSERIAL PRIMARY KEY, component TEXT NOT NULL,
-                status TEXT NOT NULL, details TEXT,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS blocked_users (
-                user_id BIGINT PRIMARY KEY,
-                blocked_by BIGINT NOT NULL,
-                reason TEXT,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_blocked_users_created ON blocked_users(created_at DESC)")
-
         await conn.execute("""
             INSERT INTO store_settings(setting_key, setting_value)
             VALUES('paid_case_enabled', 'false')
             ON CONFLICT(setting_key) DO NOTHING
         """)
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS case_openings (
-                id BIGSERIAL PRIMARY KEY,
-                user_id BIGINT NOT NULL,
-                case_type TEXT NOT NULL CHECK (case_type IN ('daily','paid')),
-                reward_label TEXT NOT NULL,
-                reward_amount BIGINT NOT NULL DEFAULT 0,
-                order_id BIGINT REFERENCES store_orders(id),
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """)
-        await conn.execute("""
-            ALTER TABLE case_openings
-            ADD COLUMN IF NOT EXISTS opened_day DATE NOT NULL
-            DEFAULT CURRENT_DATE
-        """)
-        # Remove the legacy daily-case index if it was created with a
-        # non-IMMUTABLE date expression. The replacement indexes plain columns.
-        await conn.execute("DROP INDEX IF EXISTS idx_case_daily_once")
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_case_daily_once_v2
-            ON case_openings(user_id, opened_day)
-            WHERE case_type='daily'
-        """)
-
-        # Query-path indexes for frequently opened user and admin screens.
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_store_orders_user_id_id ON store_orders(user_id, id DESC)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_store_orders_status_created ON store_orders(status, created_at DESC)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_store_orders_paid_at ON store_orders(paid_at DESC) WHERE paid_at IS NOT NULL")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_user_notifications_user_id_id ON user_notifications(user_id, id DESC)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_support_tickets_user_id_id ON support_tickets(user_id, id DESC)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_balance_transactions_user_id_id ON balance_transactions(user_id, id DESC)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_case_openings_user_id_id ON case_openings(user_id, id DESC)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_promo_redemptions_user_code ON promo_redemptions(user_id, promo_code)")
-        await conn.execute("CREATE INDEX IF NOT EXISTS idx_system_health_errors_created ON system_health_events(created_at DESC) WHERE status IN ('error', 'failed', 'critical')")
-        logging.info("DB_INIT: SQL-схема и проверки завершены за %.2f сек. (всего init_db %.2f сек.)",
                      time.monotonic() - schema_started,
                      time.monotonic() - init_started)
 
