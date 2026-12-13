@@ -32,7 +32,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .notification.unread{border-color:#7951b5;background:#211a32}
 .notification-title{font-weight:850;font-size:14px}.notification-body{white-space:pre-wrap;color:var(--muted);font-size:12px;line-height:1.5;margin-top:7px}
 .offer-card{border:1px solid #61458b;background:linear-gradient(145deg,#251b3a,#171523);border-radius:17px;padding:14px;margin:10px 0}
-.offer-code{font-weight:900;letter-spacing:1px;color:#d8c2ff}
+.offer-code{font-weight:900;letter-spacing:1px;color:#d8c2ff}.offer-discount{font-size:14px;font-weight:800;color:#8fe0b0;margin:8px 0}
 
 .chat-message{max-width:88%;padding:10px 12px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;font-size:14px}.chat-message.user{align-self:flex-end;background:#49316f;border:1px solid #7450a5}.chat-message.admin{align-self:flex-start;background:#202033;border:1px solid #39364f}.chat-meta{font-size:10px;color:#c0bad0;margin-top:5px}.chat-empty{color:var(--muted);text-align:center;padding:25px 8px;font-size:13px}
 </style>
@@ -334,7 +334,7 @@ async function loadData(){
         const badge=document.createElement("span");badge.className="offer-badge"+(offer.badge==="СКИДКА"?" discount":"");badge.textContent=offer.badge==="СКИДКА"?"🏷 СКИДКА":"🔥 ВЫГОДНО";
         const title=document.createElement("div");title.className="name";title.textContent=offer.title;
         const desc=document.createElement("div");desc.className="desc";desc.textContent=offer.description;
-        const amount=document.createElement("div");amount.className="price";amount.textContent="−"+offer.discount_percent+"%";
+        const amount=document.createElement("div");amount.className="offer-discount";amount.textContent="Скидка: "+offer.discount_percent+"%";
         const code=document.createElement("div");code.className="offer-code";code.textContent="Промокод: "+offer.promo_code;
         const expiry=document.createElement("div");expiry.className="muted";expiry.style.margin="7px 0";expiry.textContent=offer.expires_at?"До "+new Date(offer.expires_at).toLocaleDateString("ru-RU"):"Без срока";
         const copy=document.createElement("button");copy.className="secondary";copy.textContent="Скопировать промокод";
