@@ -440,6 +440,9 @@ async def admin_dashboard_text():
 
 async def init_db():
     global pool
+    init_started = time.monotonic()
+
+    stage_started = time.monotonic()
     pool = await asyncpg.create_pool(
         DATABASE_URL,
         min_size=DB_POOL_MIN_SIZE,
@@ -447,8 +450,14 @@ async def init_db():
         command_timeout=DB_COMMAND_TIMEOUT,
         max_inactive_connection_lifetime=300
     )
+    logging.info("DB_INIT: create_pool завершён за %.2f сек.",
+                 time.monotonic() - stage_started)
 
+    stage_started = time.monotonic()
     async with pool.acquire() as conn:
+        logging.info("DB_INIT: получение соединения завершено за %.2f сек.",
+                     time.monotonic() - stage_started)
+        schema_started = time.monotonic()
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS admin_users (
                 user_id BIGINT PRIMARY KEY,
@@ -923,6 +932,9 @@ async def init_db():
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_case_openings_user_id_id ON case_openings(user_id, id DESC)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_promo_redemptions_user_code ON promo_redemptions(user_id, promo_code)")
         await conn.execute("CREATE INDEX IF NOT EXISTS idx_system_health_errors_created ON system_health_events(created_at DESC) WHERE status IN ('error', 'failed', 'critical')")
+        logging.info("DB_INIT: SQL-схема и проверки завершены за %.2f сек. (всего init_db %.2f сек.)",
+                     time.monotonic() - schema_started,
+                     time.monotonic() - init_started)
 
 async def record_system_event(component: str, status: str, details: str):
     if not pool:
