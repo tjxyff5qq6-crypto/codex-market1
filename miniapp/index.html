@@ -242,13 +242,16 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="price" id="loyaltyPoints">0 баллов</div>
 <div class="note" id="loyaltyLifetime">Всего заработано: 0 баллов.</div>
 <div class="section">Как начисляются баллы</div>
-<div class="order-meta">Обычный аккаунт: 1 балл за каждые 100 ₽ завершённых покупок. VIP: 2 балла за каждые 100 ₽. Баллы будут доступны для оплаты будущих заказов.</div>
+<div class="order-meta">Bronze: 1 балл за каждые 100 ₽. Silver: бонусы x1,1. Gold: x1,25. Platinum: x1,5. Временный VIP дополнительно удваивает начисление баллов. Баллы доступны для оплаты будущих заказов.</div>
 <div class="section">Мои достижения</div>
 <div id="achievementsList" class="order-meta">Загрузка достижений…</div>
 </div>
 <div class="card">
-<div class="eyebrow">VIP-УРОВЕНЬ</div><div class="price" id="vipTier">Bronze</div>
+<div class="eyebrow">УРОВЕНЬ ПОКУПАТЕЛЯ</div><div class="price" id="vipTier">🥉 Bronze</div>
 <div class="note" id="vipSpend">Оплачено: —</div>
+<div style="height:9px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="tierProgress" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px;transition:width .25s"></div></div>
+<div class="note" id="tierNext">До следующего уровня: —</div>
+<div class="order-meta" style="margin-top:10px">🥉 Bronze — от 0 ₽ · базовые баллы<br>🥈 Silver — от 3 000 ₽ · бонусы x1,1<br>🥇 Gold — от 7 500 ₽ · бонусы x1,25<br>💎 Platinum — от 15 000 ₽ · бонусы x1,5 и приоритетная поддержка</div>
 <div class="section">Твоя реферальная ссылка</div><div class="order-meta" id="refLink">Загрузка…</div>
 <button class="cta" id="copyRef">Скопировать ссылку</button>
 <div class="note" id="refStats"></div>
@@ -443,7 +446,17 @@ async function loadDataInternal(){
        ?"VIP действует до "+new Date(data.vip_until).toLocaleString("ru-RU")+". Приоритетная поддержка включена."
        :"VIP не активен. Получить VIP можно в кейсе DIGITAL AI PREMIUM.";
      $("#profileVipCard").style.borderColor=vipActive?"#b58a43":"#6846a0";
-    if(data.loyalty){$("#vipTier").textContent=data.loyalty.tier;$("#vipSpend").textContent="Оплачено: "+money(data.loyalty.paid_total);}
+    if(data.loyalty){
+      const loyalty=data.loyalty;
+      $("#vipTier").textContent=({Bronze:"🥉 Bronze",Silver:"🥈 Silver",Gold:"🥇 Gold",Platinum:"💎 Platinum"})[loyalty.tier]||loyalty.tier;
+      $("#vipSpend").textContent="Оплачено: "+money(loyalty.paid_total)+" · бонусы x"+Number(loyalty.bonus_multiplier||1).toLocaleString("ru-RU");
+      const progress=$("#tierProgress");
+      if(progress) progress.style.width=Number(loyalty.progress_percent||0)+"%";
+      const next=$("#tierNext");
+      if(next) next.textContent=loyalty.tier==="Platinum"
+        ?"Максимальный уровень достигнут. Для Platinum действует приоритетная поддержка."
+        :"До уровня "+loyalty.next_tier+" осталось "+money(Math.max(0,Number(loyalty.next_threshold||0)-Number(loyalty.paid_total||0)))+".";
+    }
      $("#loyaltyPoints").textContent=Number(data.loyalty_points||0).toLocaleString("ru-RU")+" баллов";
      $("#loyaltyLifetime").textContent="Всего заработано: "+Number(data.loyalty_lifetime||0).toLocaleString("ru-RU")+" баллов.";
      const achievements=$("#achievementsList");achievements.replaceChildren();
