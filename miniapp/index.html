@@ -1090,21 +1090,45 @@ async function loadAdminAuditLog(){
   root.replaceChildren();
   if(!data.items?.length){root.innerHTML='<div class="empty">Записей пока нет.</div>';return;}
   const labels={
-   balance_manual_credit:"Начисление баланса",customer_update:"Изменение покупателя",
-   refund_approved:"Одобрение возврата",refund_rejected:"Отклонение возврата",
-   refund_balance_completed:"Возврат на баланс",refund_bank_completed:"Банковский возврат выполнен",
-   faq_create:"Создание FAQ",faq_update:"Изменение FAQ",faq_toggle:"Статус FAQ",faq_delete:"Удаление FAQ",
-   review_approved:"Одобрение отзыва",review_rejected:"Отклонение отзыва",
-   clear_error_log:"Очистка журнала ошибок"
+   balance_manual_credit:"Ручное начисление баланса",customer_update:"Изменение данных покупателя",
+   customer_edited:"Редактирование покупателя",customer_block:"Блокировка покупателя",customer_unblock:"Разблокировка покупателя",
+   refund_approved:"Одобрение заявки на возврат",refund_rejected:"Отклонение заявки на возврат",
+   refund_balance:"Возврат средств на внутренний баланс",refund_balance_completed:"Возврат средств на внутренний баланс",
+   refund_approved_bank:"Одобрение банковского возврата",refund_bank_completed:"Банковский возврат выполнен",
+   faq_create:"Создание вопроса FAQ",faq_update:"Изменение вопроса FAQ",faq_toggle:"Изменение статуса FAQ",faq_delete:"Удаление вопроса FAQ",
+   review_approved:"Публикация отзыва",review_rejected:"Отклонение отзыва",
+   clear_error_log:"Очистка журнала ошибок",paid_case_toggle:"Изменение доступности платного кейса",
+   special_offer_created:"Создание специального предложения",miniapp_store_settings:"Изменение настроек магазина",
+   admin_added:"Добавление администратора",admin_removed:"Удаление администратора",
+   support_ticket_close:"Закрытие обращения поддержки",support_ticket_reopen:"Повторное открытие обращения поддержки",
+   topup_approve:"Подтверждение пополнения",topup_reject:"Отклонение пополнения"
+  };
+  const detailLabels={refund_id:"Заявка на возврат",order_id:"Заказ",user_id:"Покупатель",target_user_id:"Покупатель",amount:"Сумма",balance_delta:"Изменение баланса",points:"Баллы",vip_days:"Дней VIP",transaction_id:"Операция пополнения",ticket_id:"Обращение",review_id:"Отзыв",offer_id:"Предложение",code:"Промокод",discount:"Скидка",price:"Цена за единицу",sales_enabled:"Продажи",operation:"Тип операции",enabled:"Статус",active:"Статус"};
+  const formatAuditDetails=(action,raw)=>{
+   if(!raw)return "Подробности не указаны";
+   const parts=String(raw).split(/;\\s*/);
+   if(parts.some(part=>part.includes("="))){
+    return parts.map(part=>{
+     const pos=part.indexOf("=");if(pos<0)return part;
+     const key=part.slice(0,pos).trim(),value=part.slice(pos+1).trim();
+     let shown=value;
+     if(key==="enabled"||key==="active"||key==="sales_enabled")shown=value==="true"||value==="enabled"?"Включено":value==="false"||value==="disabled"?"Выключено":value;
+     if(key==="operation")shown=value==="credit"?"Начисление":value==="debit"?"Списание":value;
+     if(key==="discount")shown=value+"%";
+     if(key==="amount"||key==="balance_delta"||key==="price")shown=value+" ₽";
+     return (detailLabels[key]||key)+": "+shown;
+    }).join(" · ");
+   }
+   return String(raw).replace(/\\benabled\\b/gi,"включено").replace(/\\bdisabled\\b/gi,"выключено");
   };
   data.items.forEach(item=>{
    const card=document.createElement("div");card.className="order";
    const head=document.createElement("div");head.className="order-head";
-   const title=document.createElement("strong");title.textContent=labels[item.action]||String(item.action||"Операция");
+   const title=document.createElement("strong");title.textContent=labels[item.action]||"Действие администратора";
    const id=document.createElement("span");id.className="muted";id.textContent="#"+item.id;
    head.append(title,id);
    const admin=document.createElement("div");admin.className="order-meta";admin.textContent="Администратор: "+item.admin_id;
-   const details=document.createElement("div");details.className="order-meta";details.style.whiteSpace="pre-wrap";details.textContent=item.details||"Подробности не указаны";
+   const details=document.createElement("div");details.className="order-meta";details.style.whiteSpace="pre-wrap";details.textContent=formatAuditDetails(item.action,item.details);
    const date=document.createElement("div");date.className="order-date";date.textContent=item.created_at?new Date(item.created_at).toLocaleString("ru-RU"):"Дата неизвестна";
    card.append(head,admin,details,date);root.append(card);
   });
