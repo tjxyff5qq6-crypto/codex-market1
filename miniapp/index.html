@@ -159,7 +159,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 </div>
 </section>
 <section id="perks" class="hidden">
-<h1>Бонусы и VIP</h1><p class="sub">Твой статус, приглашения и уведомления.</p>
+<h1>Бонусы и VIP</h1><p class="sub">Твой статус, приглашения и достижения.</p><button class="cta" id="openCases">🎁 Открыть кейсы</button>
 <div class="card">
 <div class="eyebrow">⭐ VIP-СТАТУС</div><div class="price" id="vipPerksStatus">Не активен</div>
 <div class="note" id="vipPerksUntil">VIP открывает приоритетную очередь поддержки на срок действия статуса.</div>
@@ -181,14 +181,13 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="section">Твоя реферальная ссылка</div><div class="order-meta" id="refLink">Загрузка…</div>
 <button class="cta" id="copyRef">Скопировать ссылку</button>
 <div class="note" id="refStats"></div>
-<button class="secondary" id="openCases">🎁 Перейти к кейсам</button><button class="secondary" id="openNotifications">🔔 Центр уведомлений</button>
 </div>
-</section>
-
-<section id="notifications" class="hidden">
- <h1>Центр уведомлений</h1><p class="sub">Новости магазина, статусы заказов и персональные бонусы.</p>
- <div class="card"><div class="order-head"><span>Твои уведомления</span><span class="status" id="unreadCount">0 новых</span></div>
- <button class="secondary" id="readAllNotifications">Прочитать все</button><div id="notificationsList" style="margin-top:12px">Загрузка…</div></div>
+<div class="card">
+ <div class="order-head"><span>🔔 Уведомления</span><span class="status" id="unreadCount">0 новых</span></div>
+ <button class="secondary" id="readAllNotifications">Прочитать все</button>
+ <div id="notificationsList" style="margin-top:12px">Загрузка…</div>
+</div>
+</div>
 </section>
 
 <section id="cases" class="hidden">
@@ -561,8 +560,7 @@ $("#toOrders").addEventListener("click",()=>show("orders"));
 $("#refreshOrders").addEventListener("click",loadData);
 $("#profileOrders").addEventListener("click",()=>show("orders"));
 $("#profileVipDetails").addEventListener("click",()=>show("perks"));
-$("#openNotifications").addEventListener("click",()=>show("notifications"));
- $("#openCases").addEventListener("click",()=>show("cases"));
+$("#openCases").addEventListener("click",()=>show("cases"));
 $("#readAllNotifications").addEventListener("click",async()=>{
  const btn=$("#readAllNotifications");btn.disabled=true;
  try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData})});await loadData();}
