@@ -898,7 +898,7 @@ async function searchAdminCustomers(){
      if(delta)payload.operation_key=makeIdempotencyKey();
      await api("/miniapp/admin/customers/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
      result.textContent="✓ Изменения сохранены. Карточка обновлена.";result.className="note success";
-     await searchAdminCustomers();
+     customerSearchBusy=false;await searchAdminCustomers();
     }catch(e){result.textContent=e.message==="insufficient_balance"?"Недостаточно средств для такого списания.":"Не удалось сохранить изменения: "+e.message;result.className="note error";}
     finally{save.disabled=false;save.textContent="Сохранить изменения";}
    });
