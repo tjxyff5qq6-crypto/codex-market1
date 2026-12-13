@@ -579,13 +579,13 @@ async function loadDigitalPass(){
    for(let level=1;level<=30;level++){
     const unlocked=Number(p.level||1)>=level;
     const current=Number(p.level||1)===level;
+    const item=(data.rewards?.[isPremium?"premium":"free"]||[])[level-1]||{};
     const card=document.createElement("div");
     card.className="pass-level-card "+(unlocked?"is-unlocked":"is-locked")+(current?" is-current":"")+(item.claimed?" is-claimed":"");
     const top=document.createElement("div");top.className="pass-level-top";
     const num=document.createElement("span");num.className="pass-level-number";num.textContent="УР. "+level;
     const state=document.createElement("span");state.textContent=unlocked?"✓":"🔒";
     top.append(num,state);
-    const item=(data.rewards?.[isPremium?"premium":"free"]||[])[level-1]||{};
     const reward=document.createElement("div");reward.className="pass-level-reward pass-reward-"+(item.type||"coins");
     const rewardIcon=document.createElement("span");rewardIcon.className="pass-reward-icon";rewardIcon.textContent=item.icon||"🎁";
     const rewardLabel=document.createElement("span");rewardLabel.textContent=item.label||"Награда";
