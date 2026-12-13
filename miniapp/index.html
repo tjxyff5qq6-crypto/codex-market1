@@ -161,31 +161,161 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .pass-track-loading{font-size:12px;color:var(--muted);padding:16px}
 @media(max-width:380px){.pass-level-card{flex-basis:100px}.pass-premium-buy{align-items:flex-start;flex-direction:column}.pass-premium-buy button{width:100%}}
 
-/* DIGITAL AI — мягкая новогодняя зимняя тема */
-:root{--bg:#090e0c;--panel:#141c18;--panel2:#1c2721;--text:#f4f1e9;--muted:#aaa99f;--accent:#b94c50;--line:#303b34;--green:#83b99a}
-body{background:radial-gradient(ellipse at 50% -18%,#1d382b 0,transparent 52%),radial-gradient(ellipse at 100% 28%,#382126 0,transparent 36%),var(--bg)}
-body:before,body:after{content:"";position:fixed;inset:-20% 0 auto;height:125vh;pointer-events:none;z-index:20;background-repeat:repeat;background-size:190px 230px;opacity:.19;animation:holidaySnow 22s linear infinite}
-body:before{background-image:radial-gradient(2px 2px at 18px 28px,#fff 98%,transparent),radial-gradient(1.5px 1.5px at 92px 118px,#e8fff0 98%,transparent),radial-gradient(2px 2px at 156px 72px,#fff 98%,transparent)}
-body:after{background-image:radial-gradient(1px 1px at 48px 82px,#fff 98%,transparent),radial-gradient(2px 2px at 132px 166px,#fff 98%,transparent);background-size:240px 280px;opacity:.11;animation-duration:30s;animation-direction:reverse}
+/* DIGITAL AI — цельная зимняя тема «Северное сияние» */
+:root{
+ color-scheme:dark;
+ --bg:#071525;
+ --panel:#101f32;
+ --panel2:#172b43;
+ --text:#f2f7fc;
+ --muted:#9eafc2;
+ --accent:#78baf0;
+ --line:#2a4058;
+ --green:#83c9d5;
+}
+body{
+ background:
+  radial-gradient(ellipse at 50% -18%,#173e63 0,transparent 53%),
+  radial-gradient(ellipse at 100% 30%,#38283f 0,transparent 34%),
+  linear-gradient(180deg,#08182a 0%,#071321 100%);
+ color:var(--text);
+}
+body:before,body:after{
+ content:"";position:fixed;inset:-20% 0 auto;height:125vh;pointer-events:none;z-index:20;
+ background-repeat:repeat;opacity:.2;animation:holidaySnow 22s linear infinite;
+}
+body:before{
+ background-size:190px 230px;
+ background-image:
+  radial-gradient(2px 2px at 18px 28px,#fff 98%,transparent),
+  radial-gradient(1.5px 1.5px at 92px 118px,#d9efff 98%,transparent),
+  radial-gradient(2px 2px at 156px 72px,#fff 98%,transparent);
+}
+body:after{
+ background-size:240px 280px;opacity:.12;animation-duration:30s;animation-direction:reverse;
+ background-image:
+  radial-gradient(1px 1px at 48px 82px,#fff 98%,transparent),
+  radial-gradient(2px 2px at 132px 166px,#d9efff 98%,transparent);
+}
 @keyframes holidaySnow{from{transform:translateY(-5%)}to{transform:translateY(18%)}}
 .wrap{position:relative;z-index:1}
 .top{margin-bottom:15px}
-.brand{color:#d8c7a2;text-shadow:0 0 10px #b9a77a22}
-.pill{color:#d9c8a5;background:#20251f;border-color:#4a5143}
-.card{background:linear-gradient(145deg,#19241e,#111815);border-color:#303e34}
-.cta{background:linear-gradient(105deg,#963c46,#b46c58);box-shadow:0 6px 18px #8d343322}
-.nav{background:#0b120fee;border-top-color:#303d34}
-.nav button.active{background:#242c25;border-color:#68745f;color:#e2d4b6}
-.catalog-category.active,.shop-tab.active,.admin-tab.active{background:#302523;border-color:#78514a;color:#e8d7bd}
-.digital-pass-banner{border-color:#596b56;background:radial-gradient(ellipse at 50% -20%,rgba(163,65,70,.16),transparent 58%),linear-gradient(145deg,#1a2b21,#151b18 58%,#2a2020)}
-.digital-pass-mark strong{color:#d9c8a5}
-.digital-pass-season{border-color:#71634a66;background:#66573818;color:#d8c8a7}
-.pass-track-block.free-track{border-color:#496451}
-.pass-track-block.premium-track{border-color:#75634b;background:linear-gradient(145deg,#28251e,#171b18)}
-.holiday-ribbon{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 19px;padding:9px 12px;border:1px solid #4c5c4b;border-radius:13px;background:linear-gradient(100deg,#1b3025,#302124);color:#d9d0bc;font-size:10px;font-weight:850;letter-spacing:1.1px;text-align:center;box-shadow:0 6px 18px #0003}
-.holiday-ribbon span{color:#c87970}
+.brand{color:#d8eafa;text-shadow:0 0 14px #76bdf044}
+.pill{color:#c9e5fb;background:#142b43;border-color:#355875}
+h1,h2,.name,.section,.notification-title{color:#f2f7fc}
+.sub,.muted,.desc,.field-label,.order-meta,.order-date,.pass-track-hint,.pass-task-desc,.pass-task-footnote{color:#9eafc2}
+.card,.order,.notification,.faq-item,.faq-admin-item{
+ background:linear-gradient(145deg,#14263b,#0e1b2c);
+ border-color:#2a4058;
+ box-shadow:0 14px 35px #0005;
+}
+.product-art:not(.digital-art){
+ background:radial-gradient(circle at 50% 35%,#397caf 0,#1d4265 42%,#10243a 78%);
+}
+.product-art:not(.digital-art):before,.product-art:not(.digital-art):after{border-color:#b9e1ff55}
+.eyebrow{color:#9bcff5}
+.price-row{border-top-color:#2a4058}
+.qty button,.method,.secondary,.shop-tab,.catalog-category,.order-filter,.admin-tab{
+ background:#14263b;border-color:#2a4058;color:#c7d6e5;
+}
+.qty button.active,.method.active,.shop-tab.active,.catalog-category.active,.admin-tab.active,.order-filter.active{
+ color:#f2f8ff;background:#23496b;border-color:#72b8ed;box-shadow:inset 0 0 0 1px #72b8ed33;
+}
+.cta,.pass-claim-btn,.pass-premium-buy{
+ background:linear-gradient(105deg,#24669b,#4b9bd0);
+ color:#fff;border:1px solid #75bce9;
+ box-shadow:0 7px 22px #287bb544;
+}
+.cta:disabled,.pass-claim-btn:disabled{opacity:.5}
+.secondary{border-color:#385773;color:#d7eafa}
+.nav{
+ background:#081626f2;border-top:1px solid #2b4660;
+ box-shadow:0 -8px 24px #0003;backdrop-filter:blur(18px);
+}
+.nav button{color:#829bb3}
+.nav button.active{background:#173653;border-color:#477da5;color:#e2f3ff}
+.profile-wallet,.profile-wallet.points{
+ border-color:#34516c;
+ background:linear-gradient(145deg,#1a3550,#102136);
+}
+.profile-wallet-label,.profile-wallet.points .profile-wallet-label{color:#b9dff8}
+.status{color:#d4e9fa;background:#1b3b58}
+.status.status-new{color:#f4d5a5;background:#493b2c}
+.status.status-paid{color:#b9ddfa;background:#1b3d5b}
+.status.status-processing{color:#d6d0f8;background:#353455}
+.status.status-ready,.status.status-done{color:#bce9e9;background:#1b414a}
+.status.status-cancelled{color:#ffc0c7;background:#4a2938}
+.promo-row input,.review-box textarea,.pass-tasks-panel,.pass-task-item,.faq-answer{
+ background:#0c1a2b;color:var(--text);border-color:#2a4058;
+}
+.promo-row button,.offer-card,.review-box{
+ background:linear-gradient(145deg,#1b3049,#142238);border-color:#426487;color:#d9edff;
+}
+.promo-message.success,.success,.discount-line{color:#8fd5dc}
+.promo-message.error,.error{color:#ff9da9}
+.offer-badge{background:#30445a;color:#dcecff;border-color:#6484a2}
+.offer-badge.discount{background:#482b3b;color:#ffc2cf;border-color:#87556a}
+.notification.unread{border-color:#5a94bd;background:#17324d}
+.offer-code{color:#d5eaff}
+.offer-discount{color:#a8d8f5}
+.order-filter span{background:#263e56;color:#d5e7f7}
+.order-filter.active span{background:#4d91c0;color:#fff}
+.stat-tile{background:#13263b;border-color:#2a4058}
+.review-stars button{background:#14263b;border-color:#38516a;color:#c8e4fa}
+.review-stars button.active{background:#294d6a;border-color:#79b9e6;color:#fff}
+.chat-message.user{background:#1d4a70;border-color:#4e88b5}
+.chat-message.admin{background:#1a2a3d;border-color:#344c65}
+.chat-meta,.chat-empty{color:#9eafc2}
+.faq-item summary:after{color:#91b8d8}
+.pass-tasks-panel{background:linear-gradient(145deg,#14263b,#0e1c2d)}
+.pass-task-group+.pass-task-group{border-top-color:#2a4058}
+.pass-task-item,.premium-task-group .pass-task-item{background:#1a3048}
+.pass-task-xp,.premium-task-group .pass-task-xp{color:#a9d9fa}
+.pass-progress-between{border-color:#3c6382;background:linear-gradient(90deg,#142b43,#1b3045)}
+.pass-progress-bar{background:#263d55}
+.pass-progress-bar>div{background:linear-gradient(90deg,#4b91c2,#b9e4ff)}
+.digital-pass-banner{
+ border-color:#426887;
+ background:
+  radial-gradient(ellipse at 50% -20%,rgba(92,166,218,.28),transparent 58%),
+  linear-gradient(145deg,#173653 0%,#102238 60%,#202b43 100%);
+ box-shadow:inset 0 1px 0 #ffffff12,0 9px 24px #0004;
+}
+.digital-pass-banner:before,.digital-pass-banner:after{background:linear-gradient(90deg,transparent,#b9e3ff,transparent)}
+.digital-pass-mark{color:#f1f8ff;text-shadow:0 2px 16px #80c6f044}
+.digital-pass-mark strong,.digital-pass-mark-icon{color:#b9e2fb;text-shadow:0 0 12px #7ebce955}
+.digital-pass-season{border-color:#6387a766;background:#7bbce51c;color:#d6edff}
+.digital-pass-date-label{color:#9bb5cc}
+.digital-pass-dates{color:#d9eafa}
+.digital-pass-banner-glow{background:#66b6ed22}
+.pass-track-block,.pass-track-block.free-track{
+ border-color:#355674;background:linear-gradient(145deg,#142a40,#101e30);
+}
+.pass-track-block.premium-track{
+ border-color:#76566b;background:linear-gradient(145deg,#302538,#172338);
+}
+.pass-level-card,.premium-track .pass-level-card{
+ background:#172b41;border-color:#3b5873;
+}
+.pass-level-card.is-current{outline-color:#8bcaf3}
+.premium-track .pass-level-card.is-current{outline-color:#d5b4c7}
+.pass-level-card.is-unlocked,.premium-track .pass-level-card.is-unlocked{border-color:#5c9eb4}
+.pass-level-card.is-claimed,.premium-track .pass-level-card.is-claimed{border-color:#5c8e9b;background:#193746}
+.pass-level-reward,.premium-track .pass-level-reward{color:#e2effb}
+.pass-reward-icon,.pass-reward-coins .pass-reward-icon,.pass-reward-rubles .pass-reward-icon,.pass-reward-promo .pass-reward-icon,.pass-reward-product .pass-reward-icon{color:#b7dff7}
+.pass-level-state{color:#a9c3d9}
+.pass-promo-code{color:#c6e6fb}
+.pass-premium-buy{background:linear-gradient(105deg,#594052,#8a5a75);border-color:#b7839c}
+.holiday-ribbon{
+ display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 19px;padding:10px 12px;
+ border:1px solid #416584;border-radius:13px;
+ background:linear-gradient(100deg,#173a59,#263047);
+ color:#e3f2ff;font-size:10px;font-weight:850;letter-spacing:1.1px;text-align:center;
+ box-shadow:0 6px 18px #0004;
+}
+.holiday-ribbon span{color:#b8dff8}
+input,textarea,select{accent-color:#78baf0}
 @media(prefers-reduced-motion:reduce){body:before,body:after{animation:none}}
-
 </style>
 </head>
 <body>
