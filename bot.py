@@ -5212,7 +5212,7 @@ async def miniapp_data_api(request):
             LIMIT 30
         """, user_id)
         topup_rows = await conn.fetch("""
-            SELECT id, amount, status, description, created_at
+            SELECT id, amount, status, description, created_at, receipt_submitted_at
             FROM balance_transactions
             WHERE user_id=$1 AND transaction_type='deposit'
             ORDER BY id DESC
@@ -5252,7 +5252,11 @@ async def miniapp_data_api(request):
         "product": "Пополнение баланса",
         "quantity": 1,
         "total": int(row["amount"] or 0),
-        "status": topup_status_labels.get(row["status"], row["status"]),
+        "status": (
+            "Чек отправлен · На проверке"
+            if row["status"] == "pending" and row["receipt_submitted_at"]
+            else topup_status_labels.get(row["status"], row["status"])
+        ),
         "payment_method": "bank",
         "created_at": row["created_at"].isoformat() if row["created_at"] else None,
         "description": row["description"] or ""
