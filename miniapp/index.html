@@ -285,7 +285,7 @@ function show(page){
   activePage=page;
   pages.forEach(id=>{const section=$("#"+id);if(section)section.classList.toggle("hidden",id!==page);});
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
-  if(["orders","profile","perks","cases","support"].includes(page))loadData();
+  if(["orders","profile","perks","cases","support"].includes(page))loadData(false);
 }
 async function api(path,options={}){
   if(!tg?.initData)throw new Error("Открой Mini App через Telegram-бота.");
@@ -408,7 +408,7 @@ async function loadDataInternal(){
       const body=document.createElement("div");body.className="notification-body";body.textContent=n.body;
       const meta=document.createElement("div");meta.className="muted";meta.style.marginTop="7px";meta.textContent=n.created_at?new Date(n.created_at).toLocaleString("ru-RU"):"";
       card.append(title,body,meta);
-      if(!n.is_read){const btn=document.createElement("button");btn.className="secondary";btn.textContent="Прочитать";btn.addEventListener("click",async()=>{try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,notification_id:n.id})});await loadData();}catch(e){alert("Не удалось обновить уведомление.");}});card.append(btn);}
+      if(!n.is_read){const btn=document.createElement("button");btn.className="secondary";btn.textContent="Прочитать";btn.addEventListener("click",async()=>{try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,notification_id:n.id})});await loadData(true);}catch(e){alert("Не удалось обновить уведомление.");}});card.append(btn);}
       notificationList.append(card);
     });
     const offers=$("#specialOffersList");offers.replaceChildren();
@@ -434,7 +434,7 @@ async function loadDataInternal(){
         const line=document.createElement("div");line.className="order";
         const title=document.createElement("div");title.textContent=offer.title+" · "+offer.discount_percent+"% · "+offer.promo_code;
         const btn=document.createElement("button");btn.className="secondary";btn.textContent="Отключить предложение";
-        btn.addEventListener("click",async()=>{btn.disabled=true;try{await api("/miniapp/admin/offers/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,offer_id:offer.id,enabled:false})});await loadData();}catch(e){btn.disabled=false;alert("Не удалось отключить предложение.");}});
+        btn.addEventListener("click",async()=>{btn.disabled=true;try{await api("/miniapp/admin/offers/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,offer_id:offer.id,enabled:false})});await loadData(true);}catch(e){btn.disabled=false;alert("Не удалось отключить предложение.");}});
         line.append(title,btn);adminOfferList.append(line);
       });
     }
@@ -472,10 +472,12 @@ async function loadDataInternal(){
     cachedOrders=data.orders||[];renderOrders();
   }catch(e){$("#ordersList").textContent="Не удалось загрузить данные. Открой приложение заново."}
 }
-let loadDataInFlight=null;
-function loadData(){
+let loadDataInFlight=null,lastDataLoadedAt=0;
+const DATA_CACHE_TTL=15000;
+function loadData(force=false){
   if(loadDataInFlight)return loadDataInFlight;
-  loadDataInFlight=loadDataInternal().finally(()=>{loadDataInFlight=null;});
+  if(!force&&lastDataLoadedAt&&Date.now()-lastDataLoadedAt<DATA_CACHE_TTL)return Promise.resolve(true);
+  loadDataInFlight=(async()=>{const ok=await loadDataInternal();if(ok)lastDataLoadedAt=Date.now();return ok;})().finally(()=>{loadDataInFlight=null;});
   return loadDataInFlight;
 }
 let adminCreditOperationKey=null;
@@ -530,7 +532,7 @@ $("#uploadTokens").addEventListener("click",async()=>{
   try{
     const data=await api("/miniapp/tokens/import",{method:"POST",body:form});
     result.textContent="Импорт завершён. Добавлено: "+data.added+". Дубликатов: "+data.duplicates+". Доступно на складе: "+data.available+". Повторно обработано заказов: "+data.retried_orders+".";
-    $("#tokenFile").value="";await loadData();
+    $("#tokenFile").value="";await loadData(true);
   }catch(e){result.textContent="Не удалось загрузить файл: "+e.message;}
   finally{button.disabled=false;}
 });
@@ -558,7 +560,7 @@ $("#continue").addEventListener("click",async()=>{
   $("#discountLine").classList.add("hidden");
   $("#checkoutQty").textContent=quantity+" шт.";$("#checkoutTotal").textContent=money(quantity*unitPrice);
   $("#balanceInfo").classList.remove("hidden");$("#confirm").textContent="Подтвердить и оплатить";
-  show("checkout");await loadData();
+  show("checkout");await loadData(true);
 });
 $("#backShop").addEventListener("click",()=>show("shop"));
 $("#applyPromo").addEventListener("click",async()=>{
@@ -635,7 +637,7 @@ $("#profileVipDetails").addEventListener("click",()=>show("perks"));
 $("#openCases").addEventListener("click",()=>show("cases"));
 $("#readAllNotifications").addEventListener("click",async()=>{
  const btn=$("#readAllNotifications");btn.disabled=true;
- try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData})});await loadData();}
+ try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData})});await loadData(true);}
  catch(e){alert("Не удалось отметить уведомления.");}
  finally{btn.disabled=false;}
 });
@@ -646,7 +648,7 @@ $("#createOffer").addEventListener("click",async()=>{
  if(!confirm("Создать предложение и добавить уведомление всем пользователям?"))return;
  btn.disabled=true;result.textContent="Создаём предложение…";
  try{const data=await api("/miniapp/admin/offers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-  result.textContent="Готово! Промокод "+data.promo_code+". Уведомления добавлены: "+data.recipients+".";result.className="note success";$("#offerTitle").value="";$("#offerDescription").value="";await loadData();
+  result.textContent="Готово! Промокод "+data.promo_code+". Уведомления добавлены: "+data.recipients+".";result.className="note success";$("#offerTitle").value="";$("#offerDescription").value="";await loadData(true);
  }catch(e){result.textContent="Не удалось создать предложение: "+e.message;result.className="note error";}
  finally{btn.disabled=false;}
 });
@@ -661,23 +663,23 @@ $("#togglePaidCase").addEventListener("click",async()=>{
   try{
     const data=await api("/miniapp/admin/cases/paid-toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,enabled:enable})});
     result.textContent=data.enabled?"Платный кейс включён. Доступно токенов: "+data.stock+".":"Платный кейс отключён.";
-    result.className="note success";await loadData();
+    result.className="note success";await loadData(true);
   }catch(e){result.textContent=e.message==="case_out_of_stock"?"На складе нет доступных токенов.":"Не удалось изменить настройку: "+e.message;result.className="note error";}
   finally{btn.disabled=false;}
 });
 $("#openDailyCase").addEventListener("click",async()=>{
   const btn=$("#openDailyCase"),result=$("#dailyCaseResult");btn.disabled=true;btn.closest(".card").classList.add("case-opening");result.textContent="Открываем кейс…";
   try{const data=await api("/miniapp/cases/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,case_type:"daily"})});
-    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 Выпало: "+data.reward;result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData();
-  }catch(e){result.textContent=e.message==="daily_case_used"?"Бесплатный кейс уже открыт сегодня.":"Не удалось открыть кейс: "+e.message;result.className="note error";await loadData();}
+    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 Выпало: "+data.reward;result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData(true);
+  }catch(e){result.textContent=e.message==="daily_case_used"?"Бесплатный кейс уже открыт сегодня.":"Не удалось открыть кейс: "+e.message;result.className="note error";await loadData(true);}
   finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
 });
 $("#openPaidCase").addEventListener("click",async()=>{
   if(!confirm("Списать 300 ₽ с баланса за DIGITAL AI PREMIUM? В набор входят 150 ₽ на баланс, 1 Codex, VIP на 7 дней и персональный промокод 25% на один заказ Codex. Набор доступен один раз на аккаунт."))return;
   const btn=$("#openPaidCase"),result=$("#paidCaseResult");btn.disabled=true;btn.closest(".card").classList.add("case-opening");result.textContent="Открываем кейс…";
   try{const data=await api("/miniapp/cases/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,case_type:"paid"})});
-    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 "+data.reward+". Твой промокод: "+data.promo_code+". Заказ №"+data.order_id+(data.delivery_status==="sent"?". Codex отправлен в Telegram.":". Codex ожидает обработки.");result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData();
-  }catch(e){const msg=e.message==="insufficient_balance"?"Для PREMIUM нужно 300 ₽ на балансе.":e.message==="case_out_of_stock"?"Сейчас нет доступных единиц Codex.":e.message==="premium_already_purchased"?"DIGITAL AI PREMIUM уже был получен на этом аккаунте.":"Не удалось оформить PREMIUM: "+e.message;result.textContent=msg;result.className="note error";await loadData();}
+    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 "+data.reward+". Твой промокод: "+data.promo_code+". Заказ №"+data.order_id+(data.delivery_status==="sent"?". Codex отправлен в Telegram.":". Codex ожидает обработки.");result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData(true);
+  }catch(e){const msg=e.message==="insufficient_balance"?"Для PREMIUM нужно 300 ₽ на балансе.":e.message==="case_out_of_stock"?"Сейчас нет доступных единиц Codex.":e.message==="premium_already_purchased"?"DIGITAL AI PREMIUM уже был получен на этом аккаунте.":"Не удалось оформить PREMIUM: "+e.message;result.textContent=msg;result.className="note error";await loadData(true);}
   finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
 });
 let supportChatLoading=false;
@@ -724,7 +726,7 @@ $("#sendSupport").addEventListener("click",async()=>{
     const result=await api("/miniapp/support",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     $("#supportMessage").value="";activeSupportTicket=Number(result.ticket_id);
     $("#supportResult").textContent="Сообщение отправлено.";
-    await loadData();await loadSupportChat();
+    await loadData(true);await loadSupportChat();
   }catch(e){$("#supportResult").textContent=e.message==="ticket_closed"?"Это обращение закрыто. Создай новое.":"Не удалось отправить сообщение: "+e.message;}
   finally{btn.disabled=false;}
 });
@@ -854,10 +856,10 @@ document.querySelectorAll(".admin-tab").forEach(btn=>btn.addEventListener("click
 $("#refreshSystem").addEventListener("click",loadAdminSystem);
 $("#refreshPendingReviews").addEventListener("click",()=>{pendingReviewsLoaded=false;loadPendingReviews(true);});
 $("#refreshAnalytics").addEventListener("click",loadAdminAnalytics);
-$("#saveAdminSettings").addEventListener("click",async()=>{const btn=$("#saveAdminSettings"),out=$("#adminSettingsResult"),price=Number($("#adminPrice").value),sales_enabled=$("#adminSalesEnabled").checked;if(!Number.isInteger(price)||price<1||price>1000000){out.textContent="Цена должна быть от 1 до 1 000 000 ₽.";out.className="note error";return;}if(!confirm("Сохранить цену "+money(price)+" и настройки продаж?"))return;btn.disabled=true;try{await api("/miniapp/admin/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,price,sales_enabled})});out.textContent="Настройки магазина сохранены.";out.className="note success";await loadAdminAnalytics();await loadData();}catch(e){out.textContent="Не удалось сохранить: "+e.message;out.className="note error";}finally{btn.disabled=false;}});
+$("#saveAdminSettings").addEventListener("click",async()=>{const btn=$("#saveAdminSettings"),out=$("#adminSettingsResult"),price=Number($("#adminPrice").value),sales_enabled=$("#adminSalesEnabled").checked;if(!Number.isInteger(price)||price<1||price>1000000){out.textContent="Цена должна быть от 1 до 1 000 000 ₽.";out.className="note error";return;}if(!confirm("Сохранить цену "+money(price)+" и настройки продаж?"))return;btn.disabled=true;try{await api("/miniapp/admin/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,price,sales_enabled})});out.textContent="Настройки магазина сохранены.";out.className="note success";await loadAdminAnalytics();await loadData(true);}catch(e){out.textContent="Не удалось сохранить: "+e.message;out.className="note error";}finally{btn.disabled=false;}});
 setInterval(()=>{if(activePage==="shop"&&!$("#shopAdminPane").classList.contains("hidden")&&!$("#adminSystemPane").classList.contains("hidden"))loadAdminSystem();},15000);
 
-loadData();
+loadData(true);
 </script>
 </body>
 </html>
