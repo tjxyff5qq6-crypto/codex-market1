@@ -30,11 +30,9 @@ logging.basicConfig(level=logging.INFO)
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 DATABASE_URL = os.environ["DATABASE_URL"]
-ADMIN_IDS = {
-    int(x.strip())
-    for x in os.getenv("ADMIN_IDS", "").split(",")
-    if x.strip()
-}
+_ADMIN_ID_VALUES = [x.strip() for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip()]
+OWNER_ADMIN_ID = int(_ADMIN_ID_VALUES[0]) if _ADMIN_ID_VALUES else None
+ADMIN_IDS = {int(x) for x in _ADMIN_ID_VALUES}
 WEBHOOK_SECRET = os.environ["WEBHOOK_SECRET"]
 PUBLIC_URL = os.environ["PUBLIC_URL"].rstrip("/")
 PORT = int(os.getenv("PORT", "10000"))
@@ -392,6 +390,30 @@ async def init_db():
     pool = await asyncpg.create_pool(DATABASE_URL)
 
     async with pool.acquire() as conn:
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS admin_users (
+                user_id BIGINT PRIMARY KEY,
+                role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('owner','admin')),
+                added_by BIGINT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        if OWNER_ADMIN_ID is not None:
+            await conn.execute("""
+                INSERT INTO admin_users(user_id, role, added_by)
+                VALUES($1, 'owner', $1)
+                ON CONFLICT(user_id) DO UPDATE SET role='owner'
+            """, OWNER_ADMIN_ID)
+        for configured_admin_id in ADMIN_IDS:
+            if configured_admin_id != OWNER_ADMIN_ID:
+                await conn.execute("""
+                    INSERT INTO admin_users(user_id, role, added_by)
+                    VALUES($1, 'admin', $2)
+                    ON CONFLICT(user_id) DO NOTHING
+                """, configured_admin_id, OWNER_ADMIN_ID)
+        stored_admin_ids = await conn.fetch("SELECT user_id FROM admin_users")
+        ADMIN_IDS.clear()
+        ADMIN_IDS.update(int(row["user_id"]) for row in stored_admin_ids)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS store_orders (
                 id BIGSERIAL PRIMARY KEY,
@@ -4139,6 +4161,7 @@ async def miniapp_data_api(request):
     return web.json_response({
         "ok": True,
         "is_admin": user_id in ADMIN_IDS,
+        "is_owner": user_id == OWNER_ADMIN_ID,
         "balance": int(balance or 0),
         "vip_until": vip_until.isoformat() if vip_until else None,
         "loyalty_points": int(loyalty_row["points"] or 0),
@@ -5214,6 +5237,76 @@ async def miniapp_admin_settings_api(request):
 
 
 
+async def miniapp_admin_users_api(request):
+    owner_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if owner_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if owner_id != OWNER_ADMIN_ID:
+        return web.json_response({"ok": False, "error": "owner_only"}, status=403)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT a.user_id, a.role, a.created_at,
+                   t.username, t.first_name, t.last_name
+            FROM admin_users a
+            LEFT JOIN telegram_users t ON t.user_id=a.user_id
+            ORDER BY CASE WHEN a.role='owner' THEN 0 ELSE 1 END, a.created_at
+        """)
+    return web.json_response({"ok": True, "admins": [
+        {
+            "user_id": int(row["user_id"]),
+            "role": row["role"],
+            "label": ("@" + row["username"]) if row["username"] else
+                     (" ".join(x for x in (row["first_name"], row["last_name"]) if x) or "Пользователь"),
+            "created_at": row["created_at"].isoformat() if row["created_at"] else None
+        } for row in rows
+    ]})
+
+
+async def miniapp_admin_users_manage_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    owner_id = validate_telegram_init_data(data.get("initData"))
+    if owner_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if owner_id != OWNER_ADMIN_ID:
+        return web.json_response({"ok": False, "error": "owner_only"}, status=403)
+    action = data.get("action")
+    try:
+        target_id = int(data.get("user_id", 0))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_user_id"}, status=400)
+    if target_id <= 0:
+        return web.json_response({"ok": False, "error": "invalid_user_id"}, status=400)
+    if target_id == OWNER_ADMIN_ID:
+        return web.json_response({"ok": False, "error": "cannot_change_owner"}, status=400)
+    async with pool.acquire() as conn:
+        if action == "add":
+            await conn.execute("""
+                INSERT INTO admin_users(user_id, role, added_by)
+                VALUES($1, 'admin', $2)
+                ON CONFLICT(user_id) DO NOTHING
+            """, target_id, owner_id)
+            ADMIN_IDS.add(target_id)
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1, 'admin_added', $2)",
+                owner_id, f"target_user_id={target_id}"
+            )
+        elif action == "remove":
+            await conn.execute("DELETE FROM admin_users WHERE user_id=$1 AND role='admin'", target_id)
+            ADMIN_IDS.discard(target_id)
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1, 'admin_removed', $2)",
+                owner_id, f"target_user_id={target_id}"
+            )
+        else:
+            return web.json_response({"ok": False, "error": "invalid_action"}, status=400)
+    return web.json_response({"ok": True, "action": action, "user_id": target_id})
+
+
 async def miniapp_admin_reviews_api(request):
     admin_id=validate_telegram_init_data(request.query.get("initData",""))
     if admin_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
@@ -5364,6 +5457,8 @@ app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
 app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
 app.router.add_post("/miniapp/admin/settings", miniapp_admin_settings_api)
 app.router.add_post("/miniapp/reviews", miniapp_review_submit_api)
+app.router.add_get("/miniapp/admin/users", miniapp_admin_users_api)
+app.router.add_post("/miniapp/admin/users/manage", miniapp_admin_users_manage_api)
 app.router.add_get("/miniapp/admin/reviews", miniapp_admin_reviews_api)
 app.router.add_post("/miniapp/admin/reviews/moderate", miniapp_admin_review_moderate_api)
 app.router.add_post("/miniapp/notifications/read", miniapp_notifications_read_api)
