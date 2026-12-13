@@ -577,6 +577,9 @@ async def init_db():
                     ALTER TABLE store_orders
                     ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
                 """)
+                await conn.execute("""ALTER TABLE balance_transactions ADD COLUMN IF NOT EXISTS bonus_amount BIGINT NOT NULL DEFAULT 0""")
+                await conn.execute("""ALTER TABLE balance_transactions ADD COLUMN IF NOT EXISTS credited_amount BIGINT""")
+                await conn.execute("""ALTER TABLE balance_transactions ADD COLUMN IF NOT EXISTS bonus_multiplier NUMERIC(5,2) NOT NULL DEFAULT 1""")
                 await conn.execute("""
                     ALTER TABLE store_orders
                     ADD COLUMN IF NOT EXISTS points_redeemed BIGINT NOT NULL DEFAULT 0
@@ -5329,42 +5332,67 @@ async def miniapp_balance_topup_api(request):
         amount = int(data.get("amount"))
     except (TypeError, ValueError):
         return web.json_response({"ok": False, "error": "invalid_amount"}, status=400)
-    if amount not in (100, 300, 500, 1000, 2000):
+    if amount < 100 or amount > 1000000:
         return web.json_response({"ok": False, "error": "invalid_amount"}, status=400)
     try:
         async with pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock($1)", int(user_id))
                 pending = await conn.fetchrow("""
-                    SELECT id, amount FROM balance_transactions
+                    SELECT id, amount, bonus_amount, credited_amount, bonus_multiplier
+                    FROM balance_transactions
                     WHERE user_id=$1 AND transaction_type='deposit' AND status='pending'
                     ORDER BY id DESC LIMIT 1
                 """, user_id)
                 if pending:
                     return web.json_response({
-                        "ok": True, "pending": True,
-                        "transaction_id": int(pending["id"]), "amount": int(pending["amount"]),
+                        "ok": True, "pending": True, "transaction_id": int(pending["id"]),
+                        "amount": int(pending["amount"]), "bonus_amount": int(pending["bonus_amount"] or 0),
+                        "credited_amount": int(pending["credited_amount"] or pending["amount"]),
+                        "multiplier": float(pending["bonus_multiplier"] or 1),
                         "bank": "Альфа-Банк", "card_number": TOPUP_CARD_NUMBER
                     })
+                lifetime_spent = int(await conn.fetchval("""
+                    SELECT COALESCE(SUM(total_amount),0) FROM store_orders
+                    WHERE user_id=$1 AND paid_at IS NOT NULL
+                """, user_id) or 0)
+                tier_name, multiplier = (
+                    ("Platinum", 2.0) if lifetime_spent >= 15000 else
+                    ("Gold", 1.7) if lifetime_spent >= 7500 else
+                    ("Silver", 1.6) if lifetime_spent >= 3000 else
+                    ("Bronze", 1.2)
+                )
+                vip_active = bool(await conn.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM user_profiles WHERE user_id=$1 AND vip_until>NOW())",
+                    user_id
+                ))
+                if vip_active:
+                    multiplier *= 2
+                credited_amount = int(amount * multiplier)
+                bonus_amount = credited_amount - amount
                 transaction_id = await conn.fetchval("""
                     INSERT INTO balance_transactions
-                        (user_id, amount, transaction_type, status, description)
-                    VALUES ($1, $2, 'deposit', 'pending', $3)
+                        (user_id, amount, bonus_amount, credited_amount, bonus_multiplier,
+                         transaction_type, status, description)
+                    VALUES ($1, $2, $3, $4, $5, 'deposit', 'pending', $6)
                     RETURNING id
-                """, user_id, amount, "Пополнение баланса из Mini App")
+                """, user_id, amount, bonus_amount, credited_amount, multiplier,
+                    "Пополнение баланса из Mini App")
     except Exception:
         logging.exception("Mini App balance top-up request failed for user %s", user_id)
         return web.json_response({"ok": False, "error": "topup_request_failed"}, status=500)
     await notify_admins(
         "🆕 Создана заявка на пополнение из Mini App.\n"
-        f"Заявка №{transaction_id} · пользователь {user_id} · {amount} ₽.\n"
+        f"Заявка №{transaction_id} · пользователь {user_id} · перевод {amount} ₽ · "
+        f"бонус {bonus_amount} ₽ · к зачислению {credited_amount} ₽ (x{multiplier:g}).\n"
         "Ожидается чек; проверьте его в разделе «Заявки на пополнение»."
     )
     return web.json_response({
         "ok": True, "pending": False, "transaction_id": int(transaction_id),
-        "amount": amount, "bank": "Альфа-Банк", "card_number": TOPUP_CARD_NUMBER
+        "amount": amount, "bonus_amount": bonus_amount, "credited_amount": credited_amount,
+        "multiplier": multiplier, "tier": tier_name, "vip": vip_active,
+        "bank": "Альфа-Банк", "card_number": TOPUP_CARD_NUMBER
     })
-
 
 async def miniapp_balance_topup_status_api(request):
     user_id = validate_telegram_init_data(request.query.get("initData", ""))
@@ -5378,7 +5406,7 @@ async def miniapp_balance_topup_status_api(request):
         return web.json_response({"ok": False, "error": "invalid_transaction_id"}, status=400)
     async with pool.acquire() as conn:
         tx = await conn.fetchrow("""
-            SELECT id, amount, status
+            SELECT id, amount, bonus_amount, credited_amount, status
             FROM balance_transactions
             WHERE id=$1 AND user_id=$2 AND transaction_type='deposit'
         """, transaction_id, user_id)
@@ -5389,8 +5417,9 @@ async def miniapp_balance_topup_status_api(request):
         return web.json_response({"ok": False, "error": "topup_not_found"}, status=404)
     return web.json_response({
         "ok": True, "transaction_id": int(tx["id"]),
-        "amount": int(tx["amount"]), "status": tx["status"],
-        "balance": int(balance or 0)
+        "amount": int(tx["amount"]), "bonus_amount": int(tx["bonus_amount"] or 0),
+        "credited_amount": int(tx["credited_amount"] or tx["amount"]),
+        "status": tx["status"], "balance": int(balance or 0)
     })
 
 
@@ -6486,7 +6515,7 @@ async def miniapp_admin_topups_api(request):
         return web.json_response({"ok": False, "error": "forbidden"}, status=403)
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
-            SELECT id, user_id, amount, status, description, created_at, completed_at, receipt_submitted_at
+            SELECT id, user_id, amount, bonus_amount, credited_amount, bonus_multiplier, status, description, created_at, completed_at, receipt_submitted_at
             FROM balance_transactions
             WHERE transaction_type='deposit'
             ORDER BY id DESC
@@ -6494,7 +6523,9 @@ async def miniapp_admin_topups_api(request):
         """)
     return web.json_response({"ok": True, "topups": [
         {"id": int(r["id"]), "user_id": int(r["user_id"]),
-         "amount": int(r["amount"]), "status": r["status"],
+         "amount": int(r["amount"]), "bonus_amount": int(r["bonus_amount"] or 0),
+         "credited_amount": int(r["credited_amount"] or r["amount"]),
+         "bonus_multiplier": float(r["bonus_multiplier"] or 1), "status": r["status"],
          "description": r["description"] or "",
          "created_at": r["created_at"].isoformat() if r["created_at"] else None,
          "completed_at": r["completed_at"].isoformat() if r["completed_at"] else None,
@@ -6531,7 +6562,7 @@ async def miniapp_admin_topup_action_api(request):
                     WHERE id=$1 AND transaction_type='deposit' AND status='pending'
                       AND (description IS DISTINCT FROM 'Пополнение баланса из Mini App'
                            OR receipt_submitted_at IS NOT NULL)
-                    RETURNING user_id, amount
+                    RETURNING user_id, amount, bonus_amount, credited_amount
                 """, transaction_id)
                 if tx:
                     await conn.execute("""
@@ -6541,7 +6572,7 @@ async def miniapp_admin_topup_action_api(request):
                     new_balance = await conn.fetchval("""
                         UPDATE user_balances SET balance=balance+$2, updated_at=NOW()
                         WHERE user_id=$1 RETURNING balance
-                    """, tx["user_id"], tx["amount"])
+                    """, tx["user_id"], int(tx["credited_amount"] or tx["amount"]))
             else:
                 tx = await conn.fetchrow("""
                     UPDATE balance_transactions SET status='rejected'
@@ -6553,11 +6584,11 @@ async def miniapp_admin_topup_action_api(request):
                 return web.json_response({"ok": False, "error": "already_processed_or_not_found"}, status=409)
             await conn.execute(
                 "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1,$2,$3)",
-                admin_id, "topup_" + action, f"transaction_id={transaction_id}; user_id={tx['user_id']}; amount={tx['amount']}"
+                admin_id, "topup_" + action, f"transaction_id={transaction_id}; user_id={tx['user_id']}; amount={tx['amount']}; bonus={tx['bonus_amount'] or 0}; credited={int(tx['credited_amount'] or tx['amount'])}"
             )
     try:
         if action == "approve":
-            await bot.send_message(tx["user_id"], f"✅ Заявка №{transaction_id} одобрена. Зачислено {tx['amount']} ₽. Новый баланс: {new_balance} ₽.")
+            await bot.send_message(tx["user_id"], f"✅ Заявка №{transaction_id} одобрена. Перевод: {tx['amount']} ₽, бонус: {tx['bonus_amount'] or 0} ₽. Зачислено {int(tx['credited_amount'] or tx['amount'])} ₽. Новый баланс: {new_balance} ₽.")
         else:
             await bot.send_message(tx["user_id"], f"❌ Заявка №{transaction_id} на {tx['amount']} ₽ отклонена.")
     except Exception:
