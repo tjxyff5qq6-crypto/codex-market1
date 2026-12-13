@@ -41,6 +41,12 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .offer-card{border:1px solid #61458b;background:linear-gradient(145deg,#251b3a,#171523);border-radius:17px;padding:14px;margin:10px 0}
 .offer-code{font-weight:900;letter-spacing:1px;color:#d8c2ff}.offer-discount{font-size:14px;font-weight:800;color:#8fe0b0;margin:8px 0}
 .shop-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:0 0 14px}.shop-tab{min-width:0;border:1px solid var(--line);border-radius:12px;background:#171624;color:var(--muted);padding:11px 5px;font-size:12px;font-weight:800}.shop-tab.active{color:#e5d8ff;background:#2a1d40;border-color:#7951b5}#adminToolsContainer>.card{margin-bottom:12px}
+.catalog-categories{display:flex;gap:7px;overflow-x:auto;padding:2px 1px 10px;margin:0 0 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.catalog-categories::-webkit-scrollbar{display:none}
+.catalog-category{flex:0 0 auto;border:1px solid var(--line);border-radius:22px;background:#171624;color:var(--muted);padding:9px 12px;font-size:11px;font-weight:850;white-space:nowrap}
+.catalog-category.active{background:#30204e;border-color:#7951b5;color:#e5d8ff}
+.catalog-item[hidden]{display:none!important}
+
 .order-filters{display:flex;gap:7px;overflow-x:auto;padding:2px 1px 10px;margin:0 0 7px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .order-filters::-webkit-scrollbar{display:none}
 .order-filter{flex:0 0 auto;display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:22px;background:#171624;color:var(--muted);padding:9px 11px;font-size:11px;font-weight:800;white-space:nowrap}
@@ -126,7 +132,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <h1>Магазин</h1><p class="sub">Покупки, отзывы и специальные возможности DIGITAL AI.</p>
 <div class="shop-tabs" role="tablist"><button class="shop-tab active" data-shop-tab="product">🛍 Товары</button><button class="shop-tab" data-shop-tab="reviews">⭐ Отзывы</button><button class="shop-tab" data-shop-tab="faq">❓ FAQ</button><button class="shop-tab hidden" id="adminShopTab" data-shop-tab="admin">⚙️ Админ</button></div>
 <div id="shopProductPane">
-<div class="card">
+<div class="card catalog-item" data-catalog-category="ai">
 <div id="specialOffersList"></div>
  <div class="product-art"><div class="logo">CODEX</div></div>
 <div class="eyebrow">API ACCESS</div><div class="name">Codex GPT-6.2</div>
@@ -140,7 +146,14 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="total"><span>Итого к оплате</span><strong id="total">750 ₽</strong></div>
 <button class="cta" id="continue">Перейти к оплате</button>
 </div>
-<div class="card" id="vipShopCard">
+<div class="catalog-categories" id="catalogCategories" aria-label="Категории товаров">
+ <button class="catalog-category active" data-catalog-filter="all">Все товары</button>
+ <button class="catalog-category" data-catalog-filter="ai">🤖 AI и нейросети</button>
+ <button class="catalog-category" data-catalog-filter="dev">💻 Разработка</button>
+ <button class="catalog-category" data-catalog-filter="learning">📚 Работа и обучение</button>
+ <button class="catalog-category" data-catalog-filter="account">👑 Аккаунты</button>
+</div>
+<div class="card catalog-item" data-catalog-category="account" id="vipShopCard">
  <div class="product-art"><div class="logo">VIP</div></div>
  <div class="eyebrow">ACCOUNT BENEFITS</div>
  <div class="name">👑 VIP-аккаунт на 7 дней</div>
@@ -150,8 +163,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <button class="secondary" id="buyVipBank">🏦 Оплатить переводом</button>
  <div class="note" id="vipPurchaseMessage">Если VIP уже активен, новые 7 дней добавятся к текущему сроку.</div>
 </div>
-<div class="section" style="margin-top:18px">📘 ЦИФРОВЫЕ ПРОДУКТЫ</div>
-<div class="card digital-product-card">
+<div class="card catalog-item digital-product-card" data-catalog-category="learning">
  <div class="eyebrow">PROMPT COLLECTION · 30</div>
  <div class="name">PROMPT STARTER</div>
  <div class="desc">30 универсальных промптов для повседневных задач, идей, общения и продуктивности.</div>
@@ -159,7 +171,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <button class="cta digital-buy" data-product="prompt_starter" data-method="balance">💳 Купить за 99 ₽ с баланса</button>
  <button class="secondary digital-buy" data-product="prompt_starter" data-method="bank">🏦 Оплатить переводом</button>
 </div>
-<div class="card digital-product-card">
+<div class="card catalog-item digital-product-card" data-catalog-category="dev">
  <div class="eyebrow">CODEX COLLECTION · 50</div>
  <div class="name">CODEX MASTER</div>
  <div class="desc">50 промптов для программирования, разработки, отладки и работы с Codex.</div>
@@ -167,7 +179,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <button class="cta digital-buy" data-product="codex_master" data-method="balance">💳 Купить за 149 ₽ с баланса</button>
  <button class="secondary digital-buy" data-product="codex_master" data-method="bank">🏦 Оплатить переводом</button>
 </div>
-<div class="card digital-product-card">
+<div class="card catalog-item digital-product-card" data-catalog-category="ai">
  <div class="eyebrow">AI COLLECTION · 100</div>
  <div class="name">AI ULTIMATE</div>
  <div class="desc">100 промптов для работы, учёбы, творчества, анализа и повседневных задач.</div>
@@ -1125,6 +1137,14 @@ $("#saveFaqItem").addEventListener("click",async()=>{
 });
 $("#cancelFaqEdit").addEventListener("click",resetFaqEditor);
 $("#refreshFaqAdmin").addEventListener("click",loadAdminFaq);
+let activeCatalogCategory="all";
+document.querySelectorAll(".catalog-category").forEach(button=>button.addEventListener("click",()=>{
+ activeCatalogCategory=button.dataset.catalogFilter||"all";
+ document.querySelectorAll(".catalog-category").forEach(item=>item.classList.toggle("active",item===button));
+ document.querySelectorAll("#shopProductPane .catalog-item").forEach(card=>{
+  card.hidden=activeCatalogCategory!=="all"&&card.dataset.catalogCategory!==activeCatalogCategory;
+ });
+}));
 document.querySelectorAll(".shop-tab").forEach(b=>b.addEventListener("click",()=>{const tab=b.dataset.shopTab;if(tab==="admin"&&$("#adminShopTab").classList.contains("hidden"))return;document.querySelectorAll(".shop-tab").forEach(x=>x.classList.toggle("active",x===b));$("#shopProductPane").classList.toggle("hidden",tab!=="product");$("#shopReviewsPane").classList.toggle("hidden",tab!=="reviews");$("#shopAdminPane").classList.toggle("hidden",tab!=="admin");$("#shopFaqPane").classList.toggle("hidden",tab!=="faq");if(tab==="faq")loadShopFaq();}));
 document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
 $("#copyRef").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("#refLink").textContent);$("#copyRef").textContent="Ссылка скопирована";}catch(e){alert("Не удалось скопировать автоматически. Выдели ссылку и скопируй её.");}});
