@@ -6577,7 +6577,7 @@ async def miniapp_admin_topup_action_api(request):
                 tx = await conn.fetchrow("""
                     UPDATE balance_transactions SET status='rejected'
                     WHERE id=$1 AND transaction_type='deposit' AND status='pending'
-                    RETURNING user_id, amount
+                    RETURNING user_id, amount, bonus_amount, credited_amount
                 """, transaction_id)
                 new_balance = None
             if not tx:
