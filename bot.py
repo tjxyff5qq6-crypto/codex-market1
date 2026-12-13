@@ -984,6 +984,21 @@ async def init_db():
                 "INSERT INTO store_settings(setting_key, setting_value) VALUES('faq_seeded', 'true') ON CONFLICT(setting_key) DO UPDATE SET setting_value='true'"
             )
 
+        # Добавляем новый пункт отдельно от одноразового начального заполнения,
+        # чтобы он появился и в уже работающих базах данных.
+        await conn.execute("""
+            INSERT INTO faq_items(category, question, answer, sort_order)
+            SELECT $1, $2, $3, $4
+            WHERE NOT EXISTS (
+                SELECT 1 FROM faq_items WHERE LOWER(question) = LOWER($2)
+            )
+        """,
+            "Возврат",
+            "Можно ли вернуть деньги?",
+            "Возврат денежных средств возможен, если заказ не был выполнен по нашей вине или возникла техническая проблема, из-за которой товар не был предоставлен. Если токены уже выданы и успешно доставлены, возврат обычно не производится. Для рассмотрения заявки обратитесь в поддержку DIGITAL AI, указав номер заказа и описав проблему.",
+            60
+        )
+
         # Миграции совместимости выполняются при каждом запуске.
         await conn.execute("""
             ALTER TABLE balance_transactions
