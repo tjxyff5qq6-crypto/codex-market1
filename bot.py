@@ -953,7 +953,7 @@ async def init_db():
                     time.monotonic() - index_started
                 )
 
-        # Миграции совместимости выполняются при каждом запуске.
+        await conn.execute("""\n            CREATE TABLE IF NOT EXISTS faq_items (\n                id BIGSERIAL PRIMARY KEY,\n                category TEXT NOT NULL,\n                question TEXT NOT NULL,\n                answer TEXT NOT NULL,\n                is_active BOOLEAN NOT NULL DEFAULT TRUE,\n                sort_order INTEGER NOT NULL DEFAULT 0,\n                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\n                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n            )\n        """)\n\n        # Миграции совместимости выполняются при каждом запуске.
         await conn.execute("""
             ALTER TABLE balance_transactions
             ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
@@ -6277,6 +6277,133 @@ async def miniapp_admin_topup_action_api(request):
     return web.json_response({"ok": True, "action": action, "transaction_id": transaction_id})
 
 
+async def miniapp_faq_api(request):
+    user_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, category, question, answer
+            FROM faq_items
+            WHERE is_active=TRUE
+            ORDER BY sort_order ASC, id ASC
+        """)
+    return web.json_response({"ok": True, "items": [
+        {"id": int(row["id"]), "category": row["category"],
+         "question": row["question"], "answer": row["answer"]}
+        for row in rows
+    ]})
+
+
+async def miniapp_admin_faq_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, category, question, answer, is_active, sort_order
+            FROM faq_items
+            ORDER BY sort_order ASC, id ASC
+        """)
+    return web.json_response({"ok": True, "items": [
+        {"id": int(row["id"]), "category": row["category"],
+         "question": row["question"], "answer": row["answer"],
+         "is_active": bool(row["is_active"]), "sort_order": int(row["sort_order"])}
+        for row in rows
+    ]})
+
+
+async def miniapp_admin_faq_manage_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+
+    action = data.get("action")
+    try:
+        item_id = int(data.get("id", 0))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_id"}, status=400)
+
+    async with pool.acquire() as conn:
+        if action in ("create", "update"):
+            category = str(data.get("category", "")).strip()
+            question = str(data.get("question", "")).strip()
+            answer = str(data.get("answer", "")).strip()
+            if not category or len(category) > 80:
+                return web.json_response({"ok": False, "error": "category_required_max_80"}, status=400)
+            if not question or len(question) > 240:
+                return web.json_response({"ok": False, "error": "question_required_max_240"}, status=400)
+            if not answer or len(answer) > 4000:
+                return web.json_response({"ok": False, "error": "answer_required_max_4000"}, status=400)
+            if action == "create":
+                new_id = await conn.fetchval("""
+                    INSERT INTO faq_items(category, question, answer, sort_order)
+                    VALUES($1, $2, $3,
+                        COALESCE((SELECT MAX(sort_order) + 1 FROM faq_items), 0))
+                    RETURNING id
+                """, category, question, answer)
+                audit_details = f"Создан FAQ #{new_id}: {question[:120]}"
+            else:
+                if item_id <= 0:
+                    return web.json_response({"ok": False, "error": "invalid_id"}, status=400)
+                updated = await conn.fetchval("""
+                    UPDATE faq_items
+                    SET category=$1, question=$2, answer=$3, updated_at=NOW()
+                    WHERE id=$4 RETURNING id
+                """, category, question, answer, item_id)
+                if not updated:
+                    return web.json_response({"ok": False, "error": "faq_not_found"}, status=404)
+                new_id = item_id
+                audit_details = f"Изменён FAQ #{item_id}: {question[:120]}"
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1, $2, $3)",
+                int(admin_id), "faq_" + action, audit_details
+            )
+            return web.json_response({"ok": True, "id": int(new_id)})
+
+        if action == "toggle":
+            if item_id <= 0:
+                return web.json_response({"ok": False, "error": "invalid_id"}, status=400)
+            active = await conn.fetchval("""
+                UPDATE faq_items SET is_active=NOT is_active, updated_at=NOW()
+                WHERE id=$1 RETURNING is_active
+            """, item_id)
+            if active is None:
+                exists = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM faq_items WHERE id=$1)", item_id)
+                if not exists:
+                    return web.json_response({"ok": False, "error": "faq_not_found"}, status=404)
+                active = False
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1, 'faq_toggle', $2)",
+                int(admin_id), f"FAQ #{item_id}: active={bool(active)}"
+            )
+            return web.json_response({"ok": True, "is_active": bool(active)})
+
+        if action == "delete":
+            if item_id <= 0:
+                return web.json_response({"ok": False, "error": "invalid_id"}, status=400)
+            deleted = await conn.fetchval("DELETE FROM faq_items WHERE id=$1 RETURNING id", item_id)
+            if not deleted:
+                return web.json_response({"ok": False, "error": "faq_not_found"}, status=404)
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1, 'faq_delete', $2)",
+                int(admin_id), f"Удалён FAQ #{item_id}"
+            )
+            return web.json_response({"ok": True, "deleted": int(deleted)})
+
+    return web.json_response({"ok": False, "error": "invalid_action"}, status=400)
+
+
 async def miniapp_admin_reviews_api(request):
     admin_id=validate_telegram_init_data(request.query.get("initData",""))
     if admin_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
@@ -6523,7 +6650,7 @@ app.router.add_get("/miniapp/admin/support/tickets", miniapp_admin_support_ticke
 app.router.add_post("/miniapp/admin/support/tickets/action", miniapp_admin_support_ticket_action_api)
 app.router.add_get("/miniapp/admin/topups", miniapp_admin_topups_api)
 app.router.add_post("/miniapp/admin/topups/action", miniapp_admin_topup_action_api)
-app.router.add_get("/miniapp/admin/reviews", miniapp_admin_reviews_api)
+app.router.add_get("/miniapp/faq", miniapp_faq_api)\napp.router.add_get("/miniapp/admin/faq", miniapp_admin_faq_api)\napp.router.add_post("/miniapp/admin/faq/manage", miniapp_admin_faq_manage_api)\napp.router.add_get("/miniapp/admin/reviews", miniapp_admin_reviews_api)
 app.router.add_post("/miniapp/admin/reviews/moderate", miniapp_admin_review_moderate_api)
 app.router.add_post("/miniapp/notifications/read", miniapp_notifications_read_api)
 app.router.add_post("/miniapp/admin/offers", miniapp_admin_offer_create_api)
