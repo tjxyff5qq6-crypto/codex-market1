@@ -648,7 +648,7 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
 <div class="card">
 <div class="section">🗂 Рекламные площадки</div>
 <p class="note">Добавляй группы и каналы, где администратор разрешил публикации. Бот должен быть администратором площадки. Внешние чаты без согласия не используются.</p>
-<label class="field-label" for="prChatReference">ССЫЛКА ИЛИ @USERNAME ГРУППЫ / КАНАЛА</label>
+<label class="field-label" for="prChatReference">ПУБЛИЧНАЯ ССЫЛКА, @USERNAME ИЛИ CHAT_ID</label>
 <input id="prChatReference" maxlength="100" placeholder="@example или -1001234567890" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 10px">
 <label style="display:flex;gap:9px;align-items:flex-start;margin:8px 0 12px;font-size:12px;line-height:1.45"><input id="prChatPermission" type="checkbox" style="margin-top:2px"> У меня есть разрешение администратора этой площадки на рекламные публикации DIGITAL AI.</label>
 <button class="cta" id="prAddChatButton">＋ Подключить площадку</button>
@@ -2168,7 +2168,7 @@ async function loadAdminPr(){
    const status=document.createElement("span");status.className="status "+(item.status==="published"?"status-done":item.status==="failed"?"status-cancelled":item.status==="scheduled"?"status-new":"status-paid");status.textContent=labels[item.status]||item.status;head.append(title,status);
    const meta=document.createElement("div");meta.className="order-meta";
    const date=item.published_at?new Date(item.published_at).toLocaleString("ru-RU"):(item.scheduled_at?new Date(item.scheduled_at).toLocaleString("ru-RU"):"—");
-   meta.textContent=(item.status==="published"?"Опубликовано: ":"План: ")+date+"\nПереходы по ссылке: "+item.clicks+" · Запуски бота: "+item.starts;
+   meta.textContent=(item.status==="published"?"Опубликовано: ":"План: ")+date+"\nПлощадки: успешно "+(item.chat_sent||0)+", ошибок "+(item.chat_failed||0)+"\nПереходы по ссылке: "+item.clicks+" · Запуски бота: "+item.starts;
    const message=document.createElement("div");message.className="notification-body";message.textContent=item.message;
    const link=document.createElement("div");link.className="order-meta";link.style.overflowWrap="anywhere";link.textContent="Ссылка кампании: "+item.tracking_url;
    const actions=document.createElement("div");actions.className="faq-admin-actions";
