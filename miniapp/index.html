@@ -886,7 +886,7 @@ async function loadAdminTopups(force=false){
    if(tx.description){const desc=document.createElement("div");desc.className="muted";desc.style.marginTop="4px";desc.textContent=tx.description;card.append(desc);}
    if(tx.status==="pending"){
     const actions=document.createElement("div");actions.style.display="flex";actions.style.gap="7px";actions.style.marginTop="10px";
-    const approve=document.createElement("button");approve.className="cta";approve.textContent="✓ Подтвердить";approve.style.flex="1";
+    const approve=document.createElement("button");approve.className="cta";approve.textContent=tx.description==="Пополнение баланса из Mini App"&&!tx.receipt_submitted_at?"Ожидается чек":"✓ Подтвердить";approve.style.flex="1";approve.disabled=tx.description==="Пополнение баланса из Mini App"&&!tx.receipt_submitted_at;
     const reject=document.createElement("button");reject.className="secondary";reject.textContent="Отклонить";reject.style.flex="1";
     const act=async(action,btn)=>{if(!confirm((action==="approve"?"Зачислить":"Отклонить")+" "+tx.amount+" ₽ по заявке №"+tx.id+"?"))return;approve.disabled=true;reject.disabled=true;btn.textContent="Обрабатываем…";try{await api("/miniapp/admin/topups/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,transaction_id:tx.id,action})});adminTopupsLoaded=false;await loadAdminTopups(true);}catch(e){approve.disabled=false;reject.disabled=false;btn.textContent=action==="approve"?"✓ Подтвердить":"Отклонить";alert("Не удалось обработать заявку: "+e.message);}};
     approve.addEventListener("click",()=>act("approve",approve));reject.addEventListener("click",()=>act("reject",reject));actions.append(approve,reject);card.append(actions);
