@@ -6601,6 +6601,35 @@ async def miniapp_admin_refund_action_api(request):
     return web.json_response({"ok": True, "status": result_status if action != "reject" else "rejected"})
 
 
+async def miniapp_admin_audit_log_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    try:
+        limit = min(200, max(1, int(request.query.get("limit", "100"))))
+    except (TypeError, ValueError):
+        limit = 100
+    try:
+        async with pool.acquire() as conn:
+            rows = await conn.fetch("""
+                SELECT id, admin_id, action, details, created_at
+                FROM admin_audit_log
+                ORDER BY id DESC
+                LIMIT $1
+            """, limit)
+        return web.json_response({"ok": True, "items": [
+            {"id": int(row["id"]), "admin_id": int(row["admin_id"]),
+             "action": row["action"], "details": row["details"] or "",
+             "created_at": row["created_at"].isoformat() if row["created_at"] else None}
+            for row in rows
+        ]})
+    except Exception:
+        logging.exception("Admin audit log loading failed")
+        return web.json_response({"ok": False, "error": "audit_log_load_failed"}, status=500)
+
+
 async def miniapp_admin_faq_api(request):
     admin_id = validate_telegram_init_data(request.query.get("initData", ""))
     if admin_id is None:
@@ -6945,6 +6974,7 @@ app.router.add_get("/health", health_check)
 app.router.add_get("/miniapp/data", miniapp_data_api)
 app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
 app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
+app.router.add_get("/miniapp/admin/audit-log", miniapp_admin_audit_log_api)
 app.router.add_post("/miniapp/admin/system/clear-errors", miniapp_admin_clear_errors_api)
 app.router.add_post("/miniapp/admin/settings", miniapp_admin_settings_api)
 app.router.add_post("/miniapp/reviews", miniapp_review_submit_api)
