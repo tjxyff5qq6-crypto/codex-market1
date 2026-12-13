@@ -953,6 +953,12 @@ async def init_db():
                     time.monotonic() - index_started
                 )
 
+        # Миграции совместимости выполняются при каждом запуске.
+        await conn.execute("""
+            ALTER TABLE balance_transactions
+            ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
+        """)
+
         # Эти операции должны выполняться при каждом запуске, а не только при миграции.
         if OWNER_ADMIN_ID is not None:
             await conn.execute("""
