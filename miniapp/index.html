@@ -656,6 +656,7 @@ input,textarea,select{accent-color:#78baf0}
 <div class="card">
 <div class="field-label">БАНК</div><div class="bank-value" id="bankName">—</div>
 <div class="field-label">НОМЕР КАРТЫ</div><div class="bank-value" id="bankCard">—</div>
+<button class="secondary topup-copy-button" id="copyOrderCard" style="margin:0 0 12px">Скопировать номер карты</button>
 <div class="field-label">ПОЛУЧАТЕЛЬ</div><div class="bank-value" id="bankRecipient">—</div>
 <div class="total"><span>К оплате · заказ <span id="bankOrder">—</span></span><strong id="bankTotal">—</strong></div>
 <p class="note">После перевода загрузи изображение чека. Оно будет отправлено администраторам на проверку. Не загружай документы с посторонними личными данными.</p>
@@ -1402,6 +1403,7 @@ $("#cancelBankOrder").addEventListener("click",async()=>{
    :"Не удалось отменить заказ: "+e.message);
  }
 });
+$("#copyOrderCard").addEventListener("click",async()=>{const value=$("#bankCard").textContent.trim();const button=$("#copyOrderCard");try{await navigator.clipboard.writeText(value);button.textContent="✓ Номер скопирован";}catch(e){button.textContent="Не удалось скопировать";}});
 $("#toOrders").addEventListener("click",()=>show("orders"));
 $("#refreshOrders").addEventListener("click",loadData);
 function renderTopupPayment(result){
