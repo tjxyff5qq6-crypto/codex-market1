@@ -5945,6 +5945,8 @@ async def miniapp_admin_topup_action_api(request):
                     UPDATE balance_transactions
                     SET status='completed', completed_at=NOW()
                     WHERE id=$1 AND transaction_type='deposit' AND status='pending'
+                      AND (description IS DISTINCT FROM 'Пополнение баланса из Mini App'
+                           OR receipt_submitted_at IS NOT NULL)
                     RETURNING user_id, amount
                 """, transaction_id)
                 if tx:
