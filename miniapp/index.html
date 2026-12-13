@@ -258,8 +258,20 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="card"><div class="eyebrow">⭐ VIP-СТАТУС</div><div class="price" id="vipPerksStatus">Не активен</div><div class="note" id="vipPerksUntil">VIP открывает приоритетную очередь поддержки на срок действия статуса.</div><div class="section">VIP-привилегии</div><div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>✨ Удвоенное начисление бонусных баллов поверх множителя Bronze–Platinum<br>🎁 Доступ к специальным VIP-предложениям.</div></div>
 <div class="card"><div class="eyebrow">💰 БОНУСЫ К ПОПОЛНЕНИЮ</div><div class="section">Множители пополнения баланса</div><div class="order-meta">🥉 Bronze — x1,20<br>🥈 Silver — x1,30<br>🥇 Gold — x1,40<br>💎 Platinum — x1,50<br>👑 Временный VIP — дополнительно +0,15 к множителю.<br><br>VIP-аккаунт не даёт дополнительного бонуса к пополнению.</div></div>
 
-<div class="card"><div class="eyebrow">🔥 ЕЖЕДНЕВНАЯ АКТИВНОСТЬ</div><div class="name">Серия посещений: <span id="clubStreak">0 дней</span></div><div class="desc">Забирай бесплатный бонус раз в день. За 3 дня подряд — 10 баллов, за каждую 7-дневную серию — 25 баллов.</div><button class="cta" id="openDailyCase">Забрать ежедневный бонус</button><div id="dailyCaseResult" class="note"></div></div>
-<div class="card"><div class="eyebrow">🎯 ЗАДАНИЯ И ДОСТИЖЕНИЯ</div><div class="section">Мои достижения</div><div id="achievementsList" class="order-meta">Загрузка достижений…</div><div class="section">Приглашай друзей</div><div class="order-meta" id="refLink">Загрузка…</div><button class="secondary" id="copyRef">Скопировать ссылку</button><div class="note" id="refStats"></div></div>
+<div class="card" id="digitalPassCard">
+<div class="eyebrow">🎟️ СЕЗОННЫЙ ПРОПУСК</div>
+<h2 style="margin:6px 0">DIGITAL PASS</h2>
+<div class="note" id="passSeasonDates">Загрузка сезона…</div>
+<div class="total"><span>Уровень</span><strong id="passLevel">— / 30</strong></div>
+<div class="note" id="passXpText">Загрузка прогресса…</div>
+<div style="height:10px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="passXpBar" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px"></div></div>
+<div class="section">Задания</div>
+<div id="passTasks" class="order-meta">Загрузка заданий…</div>
+<div class="section">Две линейки наград</div>
+<div class="order"><div class="name">🆓 FREE PASS</div><div class="note">Бесплатная линейка доступна всем участникам сезона.</div><div class="order-meta" id="passFreeTrack">30 уровней · награды открываются по мере прогресса.</div></div>
+<div class="order"><div class="name">⭐ PREMIUM PASS</div><div class="note" id="passPremiumStatus">Дополнительная линейка наград на весь сезон.</div><div class="total"><span>Стоимость</span><strong>399 ₽</strong></div><button class="secondary" id="passPremiumButton" disabled>Скоро будет доступно</button></div>
+<div class="note" id="passMessage">Прогресс и задания сохраняются на сервере.</div>
+</div><div class="card"><div class="eyebrow">🎯 ЗАДАНИЯ И ДОСТИЖЕНИЯ</div><div class="section">Мои достижения</div><div id="achievementsList" class="order-meta">Загрузка достижений…</div><div class="section">Приглашай друзей</div><div class="order-meta" id="refLink">Загрузка…</div><button class="secondary" id="copyRef">Скопировать ссылку</button><div class="note" id="refStats"></div></div>
 <div class="card"><div class="eyebrow">🏆 УРОВЕНЬ ПОКУПАТЕЛЯ</div><div class="price" id="vipTier">🥉 Bronze</div><div class="note" id="vipSpend">Оплачено: —</div><div style="height:9px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="tierProgress" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px;transition:width .25s"></div></div><div class="note" id="tierNext">До следующего уровня: —</div><div class="order-meta" style="margin-top:10px">🥉 Bronze — от 0 ₽ · x1,3<br>🥈 Silver — от 3 000 ₽ · x1,6<br>🥇 Gold — от 7 500 ₽ · x1,7<br>💎 Platinum — от 15 000 ₽ · x2 и приоритетная поддержка</div></div>
 <div class="card"><div class="eyebrow">🎁 МАГАЗИН НАГРАД</div><div class="desc">Все награды заранее известны. Баллы списываются только после подтверждения обмена.</div><div id="clubRewards">
 <div class="order"><div class="name">VIP на 1 день</div><div class="note">Продлевает текущий VIP, если он уже активен.</div><div class="total"><span>Стоимость</span><strong>300 баллов</strong></div><button class="secondary" data-reward="vip_1d">Обменять</button></div>
@@ -312,6 +324,7 @@ function show(page){
   pages.forEach(id=>{const section=$("#"+id);if(section)section.classList.toggle("hidden",id!==page);});
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
   if(["orders","profile","perks","support"].includes(page))loadData(false);
+  if(page==="perks")loadDigitalPass();
 }
 async function api(path,options={}){
   if(!tg?.initData)throw new Error("Открой Mini App через Telegram-бота.");
@@ -325,6 +338,31 @@ async function api(path,options={}){
   catch(e){throw new Error("Сервер вернул не JSON (HTTP "+response.status+").");}
   if(!response.ok||!result.ok)throw new Error(result.error||("Ошибка HTTP "+response.status));
   return result;
+}
+async function loadDigitalPass(){
+ const tasks=$("#passTasks"),message=$("#passMessage");
+ if(!tasks||!message)return;
+ tasks.textContent="Загружаем пропуск…";
+ try{
+  const data=await api("/miniapp/pass");
+  const p=data.progress||{},season=data.season||{};
+  $("#passSeasonDates").textContent="Сезон: "+new Date(season.starts_at).toLocaleDateString("ru-RU")+" — "+new Date(season.ends_at).toLocaleDateString("ru-RU");
+  $("#passLevel").textContent=Number(p.level||1)+" / "+Number(data.max_level||30);
+  $("#passXpText").textContent=Number(p.xp||0)+" XP · "+(Number(p.level||1)>=30?"Максимальный уровень":Number(p.level_xp||0)+" / 100 XP до следующего уровня");
+  $("#passXpBar").style.width=Math.min(100,Number(p.level_xp||0))+"%";
+  tasks.replaceChildren();
+  (data.tasks||[]).forEach(task=>{
+   const item=document.createElement("div");item.className="order";
+   const title=document.createElement("div");title.className="name";title.textContent=(task.done?"✓ ":"○ ")+task.title;
+   const desc=document.createElement("div");desc.className="note";desc.textContent=task.description;
+   const xp=document.createElement("div");xp.className="total";xp.textContent="Награда: "+task.xp+" XP";
+   item.append(title,desc,xp);tasks.append(item);
+  });
+  $("#passPremiumStatus").textContent=p.premium_unlocked?"⭐ Premium Pass активирован до конца сезона.":"Откроет вторую линейку наград на весь сезон.";
+  $("#passPremiumButton").textContent=p.premium_unlocked?"Premium Pass активен":"Premium Pass · 399 ₽";
+  $("#passPremiumButton").disabled=true;
+  message.textContent=p.daily_claimed?"Ежедневное задание выполнено — XP начислены.":"Открой Mini App завтра, чтобы получить ежедневные XP.";
+ }catch(e){tasks.textContent="Не удалось загрузить задания: "+e.message;message.textContent="Попробуй обновить страницу.";}
 }
 let cachedOrders=[],activeOrderFilter="all";
 const orderStatusClass={"Новый":"status-new","Оплачен":"status-paid","В обработке":"status-processing","Готов":"status-ready","Выполнен":"status-done","Отменён":"status-cancelled"};
@@ -510,14 +548,7 @@ async function loadDataInternal(){
     }
     if(data.product){document.querySelector(".price").textContent=money(data.product.price);const stockText="Доступно: "+data.product.stock+" шт.";const note=document.querySelector("#shop .note");if(note)note.textContent=data.product.sales_enabled?stockText+" · Оплата с баланса или банковским переводом.":"Продажи временно приостановлены.";}
 
-    if(data.cases){
-      $("#openDailyCase").disabled=!data.cases.daily_available;
-      $("#openDailyCase").textContent=data.cases.daily_available?"Забрать ежедневный бонус":"Сегодня уже получено";
-      $("#clubStreak").textContent=Number(data.cases.streak_days||0)+" дней";
-      const history=$("#caseHistory");history.replaceChildren();
-      if(!data.cases.history?.length){history.textContent="Ежедневных бонусов пока нет.";}
-      else data.cases.history.forEach(item=>{const line=document.createElement("div");line.className="order";line.textContent="Ежедневный бонус · "+item.reward;history.append(line);});
-    }
+    if(activePage==="perks")loadDigitalPass();
     $("#vipPerksStatus").textContent=data.vip_until?"⭐ VIP АКТИВЕН":"VIP не активен";
     $("#vipPerksUntil").textContent=data.vip_until?"Действует до "+new Date(data.vip_until).toLocaleString("ru-RU")+". Обращения автоматически получают VIP-приоритет.":"VIP откроет приоритетную очередь поддержки на срок действия статуса.";
     const clubHistory=$("#clubRedemptionHistory");clubHistory.replaceChildren();
@@ -864,13 +895,6 @@ $("#refreshFaqAdmin").addEventListener("click",loadAdminFaq);
 document.querySelectorAll(".shop-tab").forEach(b=>b.addEventListener("click",()=>{const tab=b.dataset.shopTab;if(tab==="admin"&&$("#adminShopTab").classList.contains("hidden"))return;document.querySelectorAll(".shop-tab").forEach(x=>x.classList.toggle("active",x===b));$("#shopProductPane").classList.toggle("hidden",tab!=="product");$("#shopReviewsPane").classList.toggle("hidden",tab!=="reviews");$("#shopAdminPane").classList.toggle("hidden",tab!=="admin");$("#shopFaqPane").classList.toggle("hidden",tab!=="faq");if(tab==="faq")loadShopFaq();}));
 document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
 $("#copyRef").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("#refLink").textContent);$("#copyRef").textContent="Ссылка скопирована";}catch(e){alert("Не удалось скопировать автоматически. Выдели ссылку и скопируй её.");}});
-$("#openDailyCase").addEventListener("click",async()=>{
-  const btn=$("#openDailyCase"),result=$("#dailyCaseResult");btn.disabled=true;btn.closest(".card").classList.add("case-opening");result.textContent="Открываем кейс…";
-  try{const data=await api("/miniapp/cases/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,case_type:"daily"})});
-    balance=data.balance;pointsAvailable=Number(data.loyalty_points||pointsAvailable);$("#profileBalance").textContent=money(balance);result.textContent="🎉 Выпало: "+data.reward+(data.streak_bonus_points?" · серия "+data.streak_days+" дней: +"+data.streak_bonus_points+" баллов":"");result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData(true);
-  }catch(e){result.textContent=e.message==="daily_case_used"?"Бесплатный кейс уже открыт сегодня.":"Не удалось открыть кейс: "+e.message;result.className="note error";await loadData(true);}
-  finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
-});
 $("#clubRewards").addEventListener("click",async(event)=>{
   const btn=event.target.closest("button[data-reward]");if(!btn)return;
   const reward=btn.dataset.reward;
