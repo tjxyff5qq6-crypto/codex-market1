@@ -5212,6 +5212,61 @@ async def miniapp_admin_settings_api(request):
     return web.json_response({"ok":True,"price":price,"sales_enabled":enabled})
 
 
+
+
+async def miniapp_admin_reviews_api(request):
+    admin_id=validate_telegram_init_data(request.query.get("initData",""))
+    if admin_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
+    if admin_id not in ADMIN_IDS:return web.json_response({"ok":False,"error":"forbidden"},status=403)
+    async with pool.acquire() as conn:
+        rows=await conn.fetch("""
+            SELECT r.id,r.order_id,r.product_name,r.rating,r.comment,r.created_at,
+                   r.user_id
+            FROM reviews r
+            WHERE r.is_published=FALSE
+            ORDER BY r.created_at ASC
+            LIMIT 50
+        """)
+    return web.json_response({"ok":True,"reviews":[
+        {"id":int(r["id"]),"order_id":int(r["order_id"]),
+         "product_name":r["product_name"],"rating":int(r["rating"]),
+         "comment":r["comment"] or "","created_at":r["created_at"].isoformat() if r["created_at"] else None}
+        for r in rows
+    ]})
+
+
+async def miniapp_admin_review_moderate_api(request):
+    try:data=await request.json()
+    except Exception:return web.json_response({"ok":False,"error":"invalid_json"},status=400)
+    if not isinstance(data,dict):return web.json_response({"ok":False,"error":"invalid_payload"},status=400)
+    admin_id=validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
+    if admin_id not in ADMIN_IDS:return web.json_response({"ok":False,"error":"forbidden"},status=403)
+    try:review_id=int(data.get("review_id",0))
+    except (TypeError,ValueError):return web.json_response({"ok":False,"error":"invalid_review"},status=400)
+    action=data.get("action")
+    if action not in ("approve","reject"):return web.json_response({"ok":False,"error":"invalid_action"},status=400)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            review=await conn.fetchrow("""
+                SELECT id,user_id,order_id FROM reviews
+                WHERE id=$1 AND is_published=FALSE FOR UPDATE
+            """,review_id)
+            if not review:return web.json_response({"ok":False,"error":"review_not_found"},status=404)
+            if action=="approve":
+                await conn.execute("UPDATE reviews SET is_published=TRUE WHERE id=$1",review_id)
+                title="⭐ Отзыв опубликован"
+                body=f"Твой отзыв на заказ №{review['order_id']} одобрен и теперь виден в магазине. Спасибо!"
+                audit_action="review_approved"
+            else:
+                await conn.execute("DELETE FROM reviews WHERE id=$1",review_id)
+                title="Отзыв не прошёл модерацию"
+                body=f"Отзыв на заказ №{review['order_id']} не был опубликован. Ты можешь отправить новый отзыв."
+                audit_action="review_rejected"
+            await conn.execute("INSERT INTO user_notifications(user_id,title,body) VALUES($1,$2,$3)",review["user_id"],title,body)
+            await conn.execute("INSERT INTO admin_audit_log(admin_id,action,details) VALUES($1,$2,$3)",admin_id,audit_action,f"review_id={review_id}; order_id={review['order_id']}")
+    return web.json_response({"ok":True,"action":action,"review_id":review_id})
+
 async def miniapp_review_submit_api(request):
     try:data=await request.json()
     except Exception:return web.json_response({"ok":False,"error":"invalid_json"},status=400)
@@ -5309,6 +5364,8 @@ app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
 app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
 app.router.add_post("/miniapp/admin/settings", miniapp_admin_settings_api)
 app.router.add_post("/miniapp/reviews", miniapp_review_submit_api)
+app.router.add_get("/miniapp/admin/reviews", miniapp_admin_reviews_api)
+app.router.add_post("/miniapp/admin/reviews/moderate", miniapp_admin_review_moderate_api)
 app.router.add_post("/miniapp/notifications/read", miniapp_notifications_read_api)
 app.router.add_post("/miniapp/admin/offers", miniapp_admin_offer_create_api)
 app.router.add_post("/miniapp/admin/offers/toggle", miniapp_admin_offer_toggle_api)
