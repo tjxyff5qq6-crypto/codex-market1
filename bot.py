@@ -6737,6 +6737,25 @@ async def miniapp_admin_promos_manage_api(request):
             )
             return web.json_response({"ok": True, "code": code})
 
+        if action == "delete":
+            async with conn.transaction():
+                exists = await conn.fetchrow(
+                    "SELECT code, uses_count FROM promo_codes WHERE code=$1 FOR UPDATE",
+                    code
+                )
+                if not exists:
+                    return web.json_response({"ok": False, "error": "promo_not_found"}, status=404)
+                # Keep redemption history and order promo_code snapshots after deleting the live code.
+                await conn.execute(
+                    "ALTER TABLE promo_redemptions DROP CONSTRAINT IF EXISTS promo_redemptions_promo_code_fkey"
+                )
+                await conn.execute(
+                    "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1,'promo_delete',$2)",
+                    int(admin_id), f"code={code}; historical_uses={int(exists['uses_count'] or 0)}"
+                )
+                await conn.execute("DELETE FROM promo_codes WHERE code=$1", code)
+            return web.json_response({"ok": True, "code": code, "deleted": True})
+
         if action == "toggle":
             active = await conn.fetchval("""
                 UPDATE promo_codes SET is_active=NOT is_active
