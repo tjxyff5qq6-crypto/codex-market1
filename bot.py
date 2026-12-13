@@ -36,10 +36,16 @@ ADMIN_IDS = {int(x) for x in _ADMIN_ID_VALUES}
 WEBHOOK_SECRET = os.environ["WEBHOOK_SECRET"]
 PUBLIC_URL = os.environ["PUBLIC_URL"].rstrip("/")
 PORT = int(os.getenv("PORT", "10000"))
+DB_POOL_MIN_SIZE = int(os.getenv("DB_POOL_MIN_SIZE", "1"))
+DB_POOL_MAX_SIZE = int(os.getenv("DB_POOL_MAX_SIZE", "10"))
+DB_COMMAND_TIMEOUT = float(os.getenv("DB_COMMAND_TIMEOUT", "30"))
+if DB_POOL_MIN_SIZE < 1 or DB_POOL_MAX_SIZE < DB_POOL_MIN_SIZE:
+    raise RuntimeError("Invalid DB pool size configuration")
 
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
 pool = None
+BOT_USERNAME = None
 broadcast_tasks = set()
 PROCESS_STARTED_AT = time.time()
 
@@ -387,7 +393,13 @@ async def admin_dashboard_text():
 
 async def init_db():
     global pool
-    pool = await asyncpg.create_pool(DATABASE_URL)
+    pool = await asyncpg.create_pool(
+        DATABASE_URL,
+        min_size=DB_POOL_MIN_SIZE,
+        max_size=DB_POOL_MAX_SIZE,
+        command_timeout=DB_COMMAND_TIMEOUT,
+        max_inactive_connection_lifetime=300
+    )
 
     async with pool.acquire() as conn:
         await conn.execute("""
@@ -835,6 +847,17 @@ async def init_db():
             ON case_openings(user_id, opened_day)
             WHERE case_type='daily'
         """)
+
+        # Query-path indexes for frequently opened user and admin screens.
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_store_orders_user_id_id ON store_orders(user_id, id DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_store_orders_status_created ON store_orders(status, created_at DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_store_orders_paid_at ON store_orders(paid_at DESC) WHERE paid_at IS NOT NULL")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_user_notifications_user_id_id ON user_notifications(user_id, id DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_support_tickets_user_id_id ON support_tickets(user_id, id DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_balance_transactions_user_id_id ON balance_transactions(user_id, id DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_case_openings_user_id_id ON case_openings(user_id, id DESC)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_promo_redemptions_user_code ON promo_redemptions(user_id, promo_code)")
+        await conn.execute("CREATE INDEX IF NOT EXISTS idx_system_health_errors_created ON system_health_events(created_at DESC) WHERE status IN ('error', 'failed', 'critical')")
 
 async def add_user_notification(user_id: int, title: str, body: str):
     async with pool.acquire() as conn:
@@ -4192,7 +4215,7 @@ async def miniapp_data_api(request):
             "count": int(referral_count or 0),
             "rewarded": int(referral_rewarded_count or 0),
             "reward": 50,
-            "link": "https://t.me/" + (await bot.get_me()).username + "?start=ref_" + str(user_id)
+            "link": "https://t.me/" + (BOT_USERNAME or "") + "?start=ref_" + str(user_id)
         },
         "notifications": [{
             "id": int(row["id"]), "title": row["title"], "body": row["body"],
@@ -5217,8 +5240,7 @@ async def miniapp_admin_system_api(request):
             receipts=await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new' AND payment_method='bank' AND receipt_file_id IS NOT NULL")
             pending=await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE paid_at IS NOT NULL AND status IN ('paid','processing','ready')")
             stock=await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
-        me=await bot.get_me()
-        return web.json_response({"ok":True,"service":"online","database":"connected","db_ms":db_ms,"uptime_seconds":int(time.time()-PROCESS_STARTED_AT),"pool_size":pool.get_size(),"pool_idle":pool.get_idle_size(),"pool_max":pool.get_max_size(),"bot_username":me.username,"stock":int(stock or 0),"pending_receipts":int(receipts or 0),"pending_paid":int(pending or 0),"errors_24h":int(errors or 0),"last_event":({"component":latest["component"],"status":latest["status"],"details":latest["details"],"created_at":latest["created_at"].isoformat() if latest["created_at"] else None} if latest else None),"checked_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())})
+        return web.json_response({"ok":True,"service":"online","database":"connected","db_ms":db_ms,"uptime_seconds":int(time.time()-PROCESS_STARTED_AT),"pool_size":pool.get_size(),"pool_idle":pool.get_idle_size(),"pool_max":pool.get_max_size(),"bot_username":BOT_USERNAME,"stock":int(stock or 0),"pending_receipts":int(receipts or 0),"pending_paid":int(pending or 0),"errors_24h":int(errors or 0),"last_event":({"component":latest["component"],"status":latest["status"],"details":latest["details"],"created_at":latest["created_at"].isoformat() if latest["created_at"] else None} if latest else None),"checked_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())})
     except Exception:
         logging.exception("Admin system status check failed")
         return web.json_response({"ok":False,"service":"degraded","database":"unavailable"},status=503)
@@ -5418,7 +5440,10 @@ async def health_check(request):
 
 
 async def on_startup(app):
+    global BOT_USERNAME
     await init_db()
+    me = await bot.get_me()
+    BOT_USERNAME = me.username or ""
 
     await bot.set_webhook(
         f"{PUBLIC_URL}/telegram/{WEBHOOK_SECRET}",
@@ -5449,12 +5474,6 @@ async def telegram_webhook(request):
         "Получен update_id=%s, тип=%s",
         update.update_id,
         update.event_type
-    )
-
-    if update.callback_query:
-        logging.info(
-            "Callback data: %s",
-            update.callback_query.data
     )
 
     await dp.feed_update(bot, update)
