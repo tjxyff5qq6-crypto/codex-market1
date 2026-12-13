@@ -33,6 +33,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .notification-title{font-weight:850;font-size:14px}.notification-body{white-space:pre-wrap;color:var(--muted);font-size:12px;line-height:1.5;margin-top:7px}
 .offer-card{border:1px solid #61458b;background:linear-gradient(145deg,#251b3a,#171523);border-radius:17px;padding:14px;margin:10px 0}
 .offer-code{font-weight:900;letter-spacing:1px;color:#d8c2ff}.offer-discount{font-size:14px;font-weight:800;color:#8fe0b0;margin:8px 0}
+.shop-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:0 0 14px}.shop-tab{min-width:0;border:1px solid var(--line);border-radius:12px;background:#171624;color:var(--muted);padding:11px 5px;font-size:12px;font-weight:800}.shop-tab.active{color:#e5d8ff;background:#2a1d40;border-color:#7951b5}#adminToolsContainer>.card{margin-bottom:12px}
 
 .chat-message{max-width:88%;padding:10px 12px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;font-size:14px}.chat-message.user{align-self:flex-end;background:#49316f;border:1px solid #7450a5}.chat-message.admin{align-self:flex-start;background:#202033;border:1px solid #39364f}.chat-meta{font-size:10px;color:#c0bad0;margin-top:5px}.chat-empty{color:var(--muted);text-align:center;padding:25px 8px;font-size:13px}
 </style>
@@ -42,7 +43,9 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <header class="top"><div class="brand">✦ DIGITAL AI</div><div class="pill">OFFICIAL STORE</div></header>
 
 <section id="shop">
-<h1>Магазин нового<br>поколения</h1><p class="sub">Выбирай количество и оформляй покупку прямо здесь — без перехода в чат.</p>
+<h1>Магазин</h1><p class="sub">Покупки, отзывы и специальные возможности DIGITAL AI.</p>
+<div class="shop-tabs" role="tablist"><button class="shop-tab active" data-shop-tab="product">🛍 Товары</button><button class="shop-tab" data-shop-tab="reviews">⭐ Отзывы</button><button class="shop-tab hidden" id="adminShopTab" data-shop-tab="admin">⚙️ Админ</button></div>
+<div id="shopProductPane">
 <div class="card">
 <div id="specialOffersList"></div>
  <div class="product-art"><div class="logo">CODEX</div></div>
@@ -58,6 +61,9 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <button class="cta" id="continue">Перейти к оплате</button>
 </div>
 <p class="note">Оплата с внутреннего баланса или банковским переводом. Все заказы сохраняются в личном кабинете.</p>
+</div>
+<div id="shopReviewsPane" class="hidden"><div class="card"><div class="eyebrow">ОТЗЫВЫ ПОКУПАТЕЛЕЙ</div><div class="name">Мнение клиентов DIGITAL AI</div><div id="shopReviewsList" class="order-meta">Загрузка отзывов…</div></div></div>
+<div id="shopAdminPane" class="hidden"><div class="card"><div class="eyebrow">DIGITAL AI · ADMIN</div><div class="name">Панель управления</div><p class="note">Инструменты доступны только администраторам.</p></div><div id="adminToolsContainer"></div></div>
 <div id="adminTokenImport" class="card hidden">
 <div class="eyebrow">ADMIN · ЗАЩИЩЁННЫЙ ИМПОРТ</div>
 <div class="section">Загрузка токенов Codex</div>
@@ -276,8 +282,11 @@ async function loadData(){
     const data=await api("/miniapp/data");
     $("#adminTokenImport").classList.toggle("hidden",!data.is_admin);
     $("#adminBalanceCredit").classList.toggle("hidden",!data.is_admin);
-     $("#adminBroadcast").classList.toggle("hidden",!data.is_admin);
-     $("#adminOffers").classList.toggle("hidden",!data.is_admin);
+    $("#adminBroadcast").classList.toggle("hidden",!data.is_admin);
+    $("#adminOffers").classList.toggle("hidden",!data.is_admin);
+    $("#adminPaidCaseControl").classList.toggle("hidden",!data.is_admin);
+    $("#adminShopTab").classList.toggle("hidden",!data.is_admin);
+    if(data.is_admin){["adminTokenImport","adminBalanceCredit","adminOffers","adminBroadcast","adminPaidCaseControl"].forEach(id=>$("#adminToolsContainer").append($("#"+id)));}
     balance=data.balance;
     pointsAvailable=Number(data.loyalty_points||0);
     $("#pointsAvailable").textContent=pointsAvailable.toLocaleString("ru-RU");
@@ -351,6 +360,9 @@ async function loadData(){
         line.append(title,btn);adminOfferList.append(line);
       });
     }
+    const reviewsList=$("#shopReviewsList");reviewsList.replaceChildren();
+    if(!data.reviews?.length)reviewsList.textContent="Пока нет опубликованных отзывов. Стань одним из первых покупателей!";
+    else data.reviews.forEach(review=>{const card=document.createElement("div");card.className="order";const head=document.createElement("div");head.className="order-head";const product=document.createElement("span");product.textContent=review.product_name||"Codex";const rating=document.createElement("span");rating.className="status";rating.textContent="⭐".repeat(Math.max(1,Math.min(5,Number(review.rating)||0)));head.append(product,rating);const comment=document.createElement("div");comment.className="order-meta";comment.textContent=review.comment||"Без комментария";const date=document.createElement("div");date.className="muted";date.style.marginTop="7px";date.textContent=review.created_at?new Date(review.created_at).toLocaleDateString("ru-RU"):"";card.append(head,comment,date);reviewsList.append(card);});
     const supportTickets=data.support_tickets||[];
     const ticketSelect=$("#supportTicketSelect");
     if(ticketSelect){
@@ -579,6 +591,7 @@ $("#createOffer").addEventListener("click",async()=>{
  }catch(e){result.textContent="Не удалось создать предложение: "+e.message;result.className="note error";}
  finally{btn.disabled=false;}
 });
+document.querySelectorAll(".shop-tab").forEach(b=>b.addEventListener("click",()=>{const tab=b.dataset.shopTab;if(tab==="admin"&&$("#adminShopTab").classList.contains("hidden"))return;document.querySelectorAll(".shop-tab").forEach(x=>x.classList.toggle("active",x===b));$("#shopProductPane").classList.toggle("hidden",tab!=="product");$("#shopReviewsPane").classList.toggle("hidden",tab!=="reviews");$("#shopAdminPane").classList.toggle("hidden",tab!=="admin");if(tab==="admin")loadData();}));
 document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
 $("#copyRef").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("#refLink").textContent);$("#copyRef").textContent="Ссылка скопирована";}catch(e){alert("Не удалось скопировать автоматически. Выдели ссылку и скопируй её.");}});
 $("#togglePaidCase").addEventListener("click",async()=>{
