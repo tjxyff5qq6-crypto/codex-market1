@@ -20,12 +20,19 @@ h1{font-size:28px;line-height:1.12;margin:0 0 8px;letter-spacing:-.8px}h2{font-s
 .total{display:flex;justify-content:space-between;align-items:center;margin:17px 0 12px;color:var(--muted)}.total strong{font-size:22px;color:var(--text)}
 .cta{width:100%;border:0;border-radius:14px;padding:15px;background:linear-gradient(100deg,#8d55ef,#b276ff);color:white;font-size:15px;font-weight:850;box-shadow:0 8px 24px #8d55ef44}.cta:disabled{opacity:.55}.secondary{width:100%;border:1px solid var(--line);border-radius:13px;padding:13px;background:#1a1927;color:var(--text);font-weight:750;margin-top:9px}
 .note{font-size:12px;line-height:1.5;color:var(--muted);margin:12px 2px 0}.hidden{display:none!important}
-.nav{position:fixed;bottom:0;left:0;right:0;padding:10px max(14px,env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom));background:#0d0c14ed;border-top:1px solid #29263a;backdrop-filter:blur(18px);display:grid;grid-template-columns:repeat(6,1fr);gap:4px;z-index:5}
+.nav{position:fixed;bottom:0;left:0;right:0;padding:10px max(14px,env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom));background:#0d0c14ed;border-top:1px solid #29263a;backdrop-filter:blur(18px);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;z-index:5}
 .nav button{border:0;background:transparent;color:#8e8aa2;padding:8px 3px;font-size:11px;font-weight:750;border-radius:10px}.nav button.active{background:#241a39;color:#d7c5ff}
 .order{border:1px solid var(--line);background:#171624;border-radius:15px;padding:13px;margin:10px 0}.order-head{display:flex;justify-content:space-between;gap:8px;font-weight:800}.status{font-size:11px;color:#c5a9ff;background:#2a2040;border-radius:20px;padding:5px 8px;white-space:nowrap}.order-meta{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}.promo-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin:15px 0 7px}.promo-row input{min-width:0;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);font-size:14px;text-transform:uppercase}.promo-row button{border:1px solid #6846a0;background:#2b1d43;color:#e4d5ff;border-radius:12px;padding:0 14px;font-weight:800}.promo-message{font-size:12px;color:var(--muted);min-height:17px}.promo-message.success{color:var(--green)}.promo-message.error{color:#ff9292}.discount-line{display:flex;justify-content:space-between;color:var(--green);font-size:13px;margin:8px 0}
 input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-size:13px}.bank-value{font-size:16px;font-weight:850;letter-spacing:.5px;margin:5px 0 12px;word-break:break-word}.field-label{font-size:11px;color:var(--muted)}.success{color:var(--green)}.error{color:#ff9292}.empty{text-align:center;color:var(--muted);padding:24px 10px;font-size:13px}
 @keyframes casePulse{0%{transform:scale(1);filter:brightness(1)}35%{transform:scale(1.035);filter:brightness(1.8)}70%{transform:scale(.985);filter:brightness(1.25)}100%{transform:scale(1);filter:brightness(1)}}
 .case-opening .product-art{animation:casePulse .75s ease-in-out}
+.offer-badge{display:inline-block;border-radius:8px;padding:6px 9px;font-size:10px;font-weight:950;letter-spacing:.8px;background:#3a2b18;color:#ffd27b;border:1px solid #80602e}
+.offer-badge.discount{background:#3b2030;color:#ff9db7;border-color:#85435d}
+.notification{border:1px solid var(--line);background:#171624;border-radius:14px;padding:13px;margin:9px 0}
+.notification.unread{border-color:#7951b5;background:#211a32}
+.notification-title{font-weight:850;font-size:14px}.notification-body{white-space:pre-wrap;color:var(--muted);font-size:12px;line-height:1.5;margin-top:7px}
+.offer-card{border:1px solid #61458b;background:linear-gradient(145deg,#251b3a,#171523);border-radius:17px;padding:14px;margin:10px 0}
+.offer-code{font-weight:900;letter-spacing:1px;color:#d8c2ff}
 
 .chat-message{max-width:88%;padding:10px 12px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;font-size:14px}.chat-message.user{align-self:flex-end;background:#49316f;border:1px solid #7450a5}.chat-message.admin{align-self:flex-start;background:#202033;border:1px solid #39364f}.chat-meta{font-size:10px;color:#c0bad0;margin-top:5px}.chat-empty{color:var(--muted);text-align:center;padding:25px 8px;font-size:13px}
 </style>
@@ -37,7 +44,8 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <section id="shop">
 <h1>Магазин нового<br>поколения</h1><p class="sub">Выбирай количество и оформляй покупку прямо здесь — без перехода в чат.</p>
 <div class="card">
-<div class="product-art"><div class="logo">CODEX</div></div>
+<div id="specialOffersList"></div>
+ <div class="product-art"><div class="logo">CODEX</div></div>
 <div class="eyebrow">API ACCESS</div><div class="name">Codex GPT-6.2</div>
 <div class="desc">Доступ к Codex через API. Минимальный заказ — 5 единиц.</div>
 <div class="price-row"><div><div class="muted">Стоимость за 1 шт.</div><div class="price">150 ₽</div></div><div class="pill">от 5 штук</div></div>
@@ -71,6 +79,17 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <button class="cta" id="creditBalanceButton">Начислить на баланс</button>
  <div id="creditBalanceResult" class="note"></div>
 </div>
+<div id="adminOffers" class="card hidden">
+  <div class="eyebrow">ADMIN · СПЕЦПРЕДЛОЖЕНИЯ</div><div class="section">Создать предложение для магазина</div>
+  <div class="field-label">ЗАГОЛОВОК</div><input id="offerTitle" maxlength="80" placeholder="Например, Скидка на Codex" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px">
+  <div class="field-label">ОПИСАНИЕ</div><textarea id="offerDescription" maxlength="300" placeholder="Кратко опиши предложение..." style="width:100%;min-height:75px;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px"></textarea>
+  <div class="field-label">МЕТКА</div><select id="offerBadge" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px"><option value="СКИДКА">🏷 СКИДКА</option><option value="ВЫГОДНО">🔥 ВЫГОДНО</option></select>
+  <div class="field-label">СКИДКА, % (1–90)</div><input id="offerDiscount" type="number" min="1" max="90" value="10" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px">
+  <div class="field-label">СРОК ДЕЙСТВИЯ, ДНЕЙ (1–90)</div><input id="offerDays" type="number" min="1" max="90" value="7" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px">
+  <div class="field-label">ЛИМИТ ИСПОЛЬЗОВАНИЙ</div><input id="offerUses" type="number" min="1" max="100000" value="100" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px">
+  <button class="cta" id="createOffer">Создать предложение</button><div id="offerCreateResult" class="note"></div>
+  <div class="section">Активные предложения</div><div id="adminOffersList" class="order-meta">Загрузка…</div>
+ </div>
 <div id="adminBroadcast" class="card hidden">
  <div class="eyebrow">ADMIN · РАССЫЛКИ</div>
  <div class="section">Сообщение покупателям</div>
@@ -162,8 +181,14 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="section">Твоя реферальная ссылка</div><div class="order-meta" id="refLink">Загрузка…</div>
 <button class="cta" id="copyRef">Скопировать ссылку</button>
 <div class="note" id="refStats"></div>
-<div class="section">Уведомления</div><div id="notificationsList" class="order-meta">Загрузка…</div>
+<button class="secondary" id="openNotifications">🔔 Открыть центр уведомлений</button>
 </div>
+</section>
+
+<section id="notifications" class="hidden">
+ <h1>Центр уведомлений</h1><p class="sub">Новости магазина, статусы заказов и персональные бонусы.</p>
+ <div class="card"><div class="order-head"><span>Твои уведомления</span><span class="status" id="unreadCount">0 новых</span></div>
+ <button class="secondary" id="readAllNotifications">Прочитать все</button><div id="notificationsList" style="margin-top:12px">Загрузка…</div></div>
 </section>
 
 <section id="cases" class="hidden">
@@ -213,6 +238,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <button data-page="profile">👤 Профиль</button>
 <button data-page="cases">🎁 Кейсы</button>
 <button data-page="perks">⭐ Бонусы</button>
+<button data-page="notifications">🔔 Уведом.</button>
 <button data-page="support">💬 Поддержка</button>
 </nav>
 
@@ -230,9 +256,9 @@ function updateCheckoutTotal(){const base=Math.max(0,quantity*unitPrice-promoDis
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
   activePage=page;
-  ["shop","checkout","payment","orders","profile","perks","cases","support"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
+  ["shop","checkout","payment","orders","profile","perks","notifications","cases","support"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
-  if(page==="orders"||page==="profile"||page==="perks"||page==="cases"||page==="support")loadData();
+  if(page==="orders"||page==="profile"||page==="perks"||page==="notifications"||page==="cases"||page==="support")loadData();
 }
 async function api(path,options={}){
   if(!tg?.initData)throw new Error("Открой Mini App через Telegram-бота.");
@@ -253,6 +279,7 @@ async function loadData(){
     $("#adminTokenImport").classList.toggle("hidden",!data.is_admin);
     $("#adminBalanceCredit").classList.toggle("hidden",!data.is_admin);
      $("#adminBroadcast").classList.toggle("hidden",!data.is_admin);
+     $("#adminOffers").classList.toggle("hidden",!data.is_admin);
     balance=data.balance;
     pointsAvailable=Number(data.loyalty_points||0);
     $("#pointsAvailable").textContent=pointsAvailable.toLocaleString("ru-RU");
@@ -287,7 +314,45 @@ async function loadData(){
        achievements.append(line);
      });
     if(data.referral){$("#refLink").textContent=data.referral.link;$("#refStats").textContent="Приглашено: "+data.referral.count+" · Бонусов начислено: "+data.referral.rewarded+" · Бонус за первую завершённую покупку: "+money(data.referral.reward);}
-    const notificationList=$("#notificationsList");notificationList.textContent=data.notifications?.length?data.notifications.map(n=>n.title+": "+n.body).join("\n"):"Пока уведомлений нет.";
+    const notificationList=$("#notificationsList");notificationList.replaceChildren();
+    const unread=Number(data.unread_notifications||0);$("#unreadCount").textContent=unread+" новых";
+    if(!data.notifications?.length)notificationList.innerHTML='<div class="empty">Пока уведомлений нет.</div>';
+    else data.notifications.forEach(n=>{
+      const card=document.createElement("div");card.className="notification"+(n.is_read?"":" unread");
+      const title=document.createElement("div");title.className="notification-title";title.textContent=n.title+(n.is_read?"":" · НОВОЕ");
+      const body=document.createElement("div");body.className="notification-body";body.textContent=n.body;
+      const meta=document.createElement("div");meta.className="muted";meta.style.marginTop="7px";meta.textContent=n.created_at?new Date(n.created_at).toLocaleString("ru-RU"):"";
+      card.append(title,body,meta);
+      if(!n.is_read){const btn=document.createElement("button");btn.className="secondary";btn.textContent="Прочитать";btn.addEventListener("click",async()=>{try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,notification_id:n.id})});await loadData();}catch(e){alert("Не удалось обновить уведомление.");}});card.append(btn);}
+      notificationList.append(card);
+    });
+    const offers=$("#specialOffersList");offers.replaceChildren();
+    if(data.special_offers?.length){
+      const heading=document.createElement("div");heading.className="section";heading.textContent="🎁 Специальные предложения";offers.append(heading);
+      data.special_offers.forEach(offer=>{
+        const card=document.createElement("div");card.className="offer-card";
+        const badge=document.createElement("span");badge.className="offer-badge"+(offer.badge==="СКИДКА"?" discount":"");badge.textContent=offer.badge==="СКИДКА"?"🏷 СКИДКА":"🔥 ВЫГОДНО";
+        const title=document.createElement("div");title.className="name";title.textContent=offer.title;
+        const desc=document.createElement("div");desc.className="desc";desc.textContent=offer.description;
+        const amount=document.createElement("div");amount.className="price";amount.textContent="−"+offer.discount_percent+"%";
+        const code=document.createElement("div");code.className="offer-code";code.textContent="Промокод: "+offer.promo_code;
+        const expiry=document.createElement("div");expiry.className="muted";expiry.style.margin="7px 0";expiry.textContent=offer.expires_at?"До "+new Date(offer.expires_at).toLocaleDateString("ru-RU"):"Без срока";
+        const copy=document.createElement("button");copy.className="secondary";copy.textContent="Скопировать промокод";
+        copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(offer.promo_code);copy.textContent="Промокод скопирован";}catch(e){copy.textContent="Код: "+offer.promo_code;}});
+        card.append(badge,title,desc,amount,code,expiry,copy);offers.append(card);
+      });
+    }
+    const adminOfferList=$("#adminOffersList");adminOfferList.replaceChildren();
+    if(data.is_admin){
+      if(!data.special_offers?.length)adminOfferList.textContent="Активных предложений пока нет.";
+      else data.special_offers.forEach(offer=>{
+        const line=document.createElement("div");line.className="order";
+        const title=document.createElement("div");title.textContent=offer.title+" · "+offer.discount_percent+"% · "+offer.promo_code;
+        const btn=document.createElement("button");btn.className="secondary";btn.textContent="Отключить предложение";
+        btn.addEventListener("click",async()=>{btn.disabled=true;try{await api("/miniapp/admin/offers/toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,offer_id:offer.id,enabled:false})});await loadData();}catch(e){btn.disabled=false;alert("Не удалось отключить предложение.");}});
+        line.append(title,btn);adminOfferList.append(line);
+      });
+    }
     const supportTickets=data.support_tickets||[];
     const ticketSelect=$("#supportTicketSelect");
     if(ticketSelect){
@@ -498,6 +563,24 @@ $("#toOrders").addEventListener("click",()=>show("orders"));
 $("#refreshOrders").addEventListener("click",loadData);
 $("#profileOrders").addEventListener("click",()=>show("orders"));
 $("#profileVipDetails").addEventListener("click",()=>show("perks"));
+$("#openNotifications").addEventListener("click",()=>show("notifications"));
+$("#readAllNotifications").addEventListener("click",async()=>{
+ const btn=$("#readAllNotifications");btn.disabled=true;
+ try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData})});await loadData();}
+ catch(e){alert("Не удалось отметить уведомления.");}
+ finally{btn.disabled=false;}
+});
+$("#createOffer").addEventListener("click",async()=>{
+ const btn=$("#createOffer"),result=$("#offerCreateResult");
+ const payload={initData:tg.initData,title:$("#offerTitle").value.trim(),description:$("#offerDescription").value.trim(),badge:$("#offerBadge").value,discount_percent:Number($("#offerDiscount").value),duration_days:Number($("#offerDays").value),max_uses:Number($("#offerUses").value)};
+ if(!payload.title||!payload.description){result.textContent="Заполни заголовок и описание.";result.className="note error";return;}
+ if(!confirm("Создать предложение и добавить уведомление всем пользователям?"))return;
+ btn.disabled=true;result.textContent="Создаём предложение…";
+ try{const data=await api("/miniapp/admin/offers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  result.textContent="Готово! Промокод "+data.promo_code+". Уведомления добавлены: "+data.recipients+".";result.className="note success";$("#offerTitle").value="";$("#offerDescription").value="";await loadData();
+ }catch(e){result.textContent="Не удалось создать предложение: "+e.message;result.className="note error";}
+ finally{btn.disabled=false;}
+});
 document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
 $("#copyRef").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("#refLink").textContent);$("#copyRef").textContent="Ссылка скопирована";}catch(e){alert("Не удалось скопировать автоматически. Выдели ссылку и скопируй её.");}});
 $("#togglePaidCase").addEventListener("click",async()=>{
