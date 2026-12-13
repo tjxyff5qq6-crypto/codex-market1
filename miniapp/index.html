@@ -645,6 +645,17 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
 <div id="prCreateResult" class="note"></div>
 </div>
 <div class="card">
+<div class="section">🗂 Рекламные площадки</div>
+<p class="note">Добавляй группы и каналы, где администратор разрешил публикации. Бот должен быть администратором площадки. Внешние чаты без согласия не используются.</p>
+<label class="field-label" for="prChatReference">ССЫЛКА ИЛИ @USERNAME ГРУППЫ / КАНАЛА</label>
+<input id="prChatReference" maxlength="100" placeholder="@example или -1001234567890" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 10px">
+<label style="display:flex;gap:9px;align-items:flex-start;margin:8px 0 12px;font-size:12px;line-height:1.45"><input id="prChatPermission" type="checkbox" style="margin-top:2px"> У меня есть разрешение администратора этой площадки на рекламные публикации DIGITAL AI.</label>
+<button class="cta" id="prAddChatButton">＋ Подключить площадку</button>
+<div id="prChatResult" class="note"></div>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px"><strong>Подключённые чаты</strong><button class="secondary" id="refreshPrChats" style="width:auto;margin:0;padding:8px 10px">↻ Обновить</button></div>
+<div id="prChatTargetsList" class="order-meta">Загружаем площадки…</div>
+</div>
+<div class="card">
 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="section">📊 Кампании и результаты</div><button class="secondary" id="refreshPrCampaigns" style="width:auto;margin:0;padding:8px 10px">↻ Обновить</button></div>
 <div id="prCampaignsList" class="order-meta">Загружаем кампании…</div>
 </div>
@@ -2113,7 +2124,33 @@ async function loadAdminAuditLog(){
  }catch(e){root.textContent="Не удалось загрузить журнал: "+e.message;}
 }
 $("#refreshAuditLog")?.addEventListener("click",loadAdminAuditLog);
-document.querySelectorAll(".admin-tab").forEach(btn=>btn.addEventListener("click",()=>{const tab=btn.dataset.adminTab;document.querySelectorAll(".admin-tab").forEach(x=>x.classList.toggle("active",x===btn));$("#adminToolsPane").classList.toggle("hidden",tab!=="tools");$("#adminCustomersPane").classList.toggle("hidden",tab!=="customers");$("#adminBalancePane").classList.toggle("hidden",tab!=="balance");$("#adminSupportPane").classList.toggle("hidden",tab!=="support");$("#adminTopupsPane").classList.toggle("hidden",tab!=="topups");$("#adminAnalyticsPane").classList.toggle("hidden",tab!=="analytics");$("#adminSystemPane").classList.toggle("hidden",tab!=="system");$("#adminFaqPane").classList.toggle("hidden",tab!=="faq");$("#adminRefundsPane").classList.toggle("hidden",tab!=="refunds");$("#adminAuditPane").classList.toggle("hidden",tab!=="audit");$("#adminPromosPane").classList.toggle("hidden",tab!=="promos");$("#adminPrPane").classList.toggle("hidden",tab!=="pr");if(tab==="faq")loadAdminFaq();if(tab==="refunds")loadAdminRefunds();if(tab==="audit")loadAdminAuditLog();if(tab==="promos")loadAdminPromos();if(tab==="pr")loadAdminPr();if(tab==="tools"){loadPendingReviews();if(!$("#adminManagementCard").classList.contains("hidden"))loadAdminUsers();}if(tab==="support")loadAdminSupportTickets(true);if(tab==="topups")loadAdminTopups(true);if(tab==="analytics")loadAdminAnalytics();if(tab==="system")loadAdminSystem();}));
+document.querySelectorAll(".admin-tab").forEach(btn=>btn.addEventListener("click",()=>{const tab=btn.dataset.adminTab;document.querySelectorAll(".admin-tab").forEach(x=>x.classList.toggle("active",x===btn));$("#adminToolsPane").classList.toggle("hidden",tab!=="tools");$("#adminCustomersPane").classList.toggle("hidden",tab!=="customers");$("#adminBalancePane").classList.toggle("hidden",tab!=="balance");$("#adminSupportPane").classList.toggle("hidden",tab!=="support");$("#adminTopupsPane").classList.toggle("hidden",tab!=="topups");$("#adminAnalyticsPane").classList.toggle("hidden",tab!=="analytics");$("#adminSystemPane").classList.toggle("hidden",tab!=="system");$("#adminFaqPane").classList.toggle("hidden",tab!=="faq");$("#adminRefundsPane").classList.toggle("hidden",tab!=="refunds");$("#adminAuditPane").classList.toggle("hidden",tab!=="audit");$("#adminPromosPane").classList.toggle("hidden",tab!=="promos");$("#adminPrPane").classList.toggle("hidden",tab!=="pr");if(tab==="faq")loadAdminFaq();if(tab==="refunds")loadAdminRefunds();if(tab==="audit")loadAdminAuditLog();if(tab==="promos")loadAdminPromos();if(tab==="pr"){loadAdminPr();loadAdminPrChats();}if(tab==="tools"){loadPendingReviews();if(!$("#adminManagementCard").classList.contains("hidden"))loadAdminUsers();}if(tab==="support")loadAdminSupportTickets(true);if(tab==="topups")loadAdminTopups(true);if(tab==="analytics")loadAdminAnalytics();if(tab==="system")loadAdminSystem();}));
+async function loadAdminPrChats(){
+ const root=$("#prChatTargetsList");if(!root)return;
+ root.textContent="Загружаем площадки…";
+ try{
+  const data=await api("/miniapp/admin/pr/chats");
+  root.replaceChildren();
+  const summary=document.createElement("div");summary.className="note";
+  summary.textContent="Всего: "+data.total+" · Активны для размещения: "+data.active;
+  root.append(summary);
+  if(!data.chats.length){const empty=document.createElement("div");empty.className="note";empty.textContent="Пока нет подключённых площадок. Добавь группу или канал выше.";root.append(empty);return;}
+  data.chats.forEach(item=>{
+   const card=document.createElement("div");card.className="order";card.style.marginTop="9px";
+   const head=document.createElement("div");head.className="order-head";
+   const name=document.createElement("strong");name.textContent=item.title+(item.username?" · @"+item.username:"");
+   const status=document.createElement("span");status.className="status "+(item.is_active?"status-done":"status-cancelled");status.textContent=item.is_active?"Активна":"Пауза";
+   head.append(name,status);
+   const meta=document.createElement("div");meta.className="order-meta";meta.textContent=item.chat_type+" · ID "+item.chat_id+" · разрешение подтверждено";
+   const actions=document.createElement("div");actions.className="faq-admin-actions";
+   const toggle=document.createElement("button");toggle.className="secondary";toggle.textContent=item.is_active?"⏸ Пауза":"▶ Включить";
+   toggle.addEventListener("click",async()=>{toggle.disabled=true;try{await api("/miniapp/admin/pr/chats/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"toggle",chat_id:item.chat_id})});await loadAdminPrChats();}catch(e){alert("Не удалось изменить площадку: "+e.message);toggle.disabled=false;}});
+   const remove=document.createElement("button");remove.className="secondary";remove.textContent="Удалить";
+   remove.addEventListener("click",async()=>{if(!confirm("Удалить площадку из PR MACHINE?"))return;remove.disabled=true;try{await api("/miniapp/admin/pr/chats/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"delete",chat_id:item.chat_id})});await loadAdminPrChats();}catch(e){alert("Не удалось удалить: "+e.message);remove.disabled=false;}});
+   actions.append(toggle,remove);card.append(head,meta,actions);root.append(card);
+  });
+ }catch(e){root.textContent="Не удалось загрузить площадки: "+e.message;}
+}
 let adminPrLoading=null;
 async function loadAdminPr(){
  const root=$("#prCampaignsList");if(!root)return;if(adminPrLoading)return adminPrLoading;
@@ -2145,6 +2182,20 @@ async function loadAdminPr(){
  finally{adminPrLoading=null;}})();return adminPrLoading;
 }
 $("#refreshPrCampaigns").addEventListener("click",loadAdminPr);
+$("#refreshPrChats").addEventListener("click",loadAdminPrChats);
+$("#prAddChatButton").addEventListener("click",async()=>{
+ const btn=$("#prAddChatButton"),out=$("#prChatResult");
+ const chat_ref=$("#prChatReference").value.trim();
+ if(!chat_ref){out.textContent="Укажи ссылку, @username или chat_id.";out.className="note error";return;}
+ if(!$("#prChatPermission").checked){out.textContent="Подтверди разрешение администратора площадки.";out.className="note error";return;}
+ btn.disabled=true;out.textContent="Проверяем, что бот добавлен администратором…";out.className="note";
+ try{
+  const result=await api("/miniapp/admin/pr/chats/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"add",chat_ref,permission_confirmed:true})});
+  out.textContent="✓ Подключена площадка: "+result.title+". Она будет получать следующие кампании, пока активна.";
+  out.className="note success";$("#prChatReference").value="";$("#prChatPermission").checked=false;await loadAdminPrChats();
+ }catch(e){out.textContent="Не удалось подключить площадку: "+e.message;out.className="note error";}
+ finally{btn.disabled=false;}
+});
 $("#prScheduleButton").addEventListener("click",async()=>{
  const btn=$("#prScheduleButton"),out=$("#prCreateResult");
  const title=$("#prCampaignTitle").value.trim(),message=$("#prCampaignMessage").value.trim(),raw=$("#prCampaignDate").value;
