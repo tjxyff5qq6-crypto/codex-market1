@@ -340,6 +340,16 @@ PRODUCTS = {
 
  
 
+
+DIGITAL_PASS_REWARDS = {
+ "free": [
+  {"type":"coins","amount":15,"icon":"🪙","label":"15 бонусных монет"},{"type":"promo","amount":5,"icon":"🎟️","label":"Промокод −5%"},{"type":"coins","amount":20,"icon":"🪙","label":"20 бонусных монет"},{"type":"rubles","amount":5,"icon":"💰","label":"5 ₽ на баланс"},{"type":"promo","amount":5,"icon":"🎟️","label":"Промокод −5%"},{"type":"coins","amount":25,"icon":"🪙","label":"25 бонусных монет"},{"type":"rubles","amount":10,"icon":"💰","label":"10 ₽ на баланс"},{"type":"promo","amount":10,"icon":"🎟️","label":"Промокод −10%"},{"type":"coins","amount":30,"icon":"🪙","label":"30 бонусных монет"},{"type":"product","product_key":"prompt_starter","icon":"📘","label":"PROMPT STARTER"},{"type":"coins","amount":35,"icon":"🪙","label":"35 бонусных монет"},{"type":"rubles","amount":10,"icon":"💰","label":"10 ₽ на баланс"},{"type":"promo","amount":10,"icon":"🎟️","label":"Промокод −10%"},{"type":"coins","amount":40,"icon":"🪙","label":"40 бонусных монет"},{"type":"rubles","amount":15,"icon":"💰","label":"15 ₽ на баланс"},{"type":"promo","amount":10,"icon":"🎟️","label":"Промокод −10%"},{"type":"coins","amount":45,"icon":"🪙","label":"45 бонусных монет"},{"type":"promo","amount":15,"icon":"🎟️","label":"Промокод −15%"},{"type":"rubles","amount":20,"icon":"💰","label":"20 ₽ на баланс"},{"type":"product","product_key":"codex_master","icon":"💻","label":"CODEX MASTER"},{"type":"coins","amount":50,"icon":"🪙","label":"50 бонусных монет"},{"type":"promo","amount":15,"icon":"🎟️","label":"Промокод −15%"},{"type":"rubles","amount":20,"icon":"💰","label":"20 ₽ на баланс"},{"type":"coins","amount":60,"icon":"🪙","label":"60 бонусных монет"},{"type":"promo","amount":15,"icon":"🎟️","label":"Промокод −15%"},{"type":"rubles","amount":25,"icon":"💰","label":"25 ₽ на баланс"},{"type":"coins","amount":75,"icon":"🪙","label":"75 бонусных монет"},{"type":"promo","amount":20,"icon":"🎟️","label":"Промокод −20%"},{"type":"rubles","amount":30,"icon":"💰","label":"30 ₽ на баланс"},{"type":"product","product_key":"ai_ultimate","icon":"✨","label":"AI ULTIMATE"}
+ ],
+ "premium": [
+  {"type":"coins","amount":50,"icon":"🪙","label":"50 бонусных монет"},{"type":"promo","amount":15,"icon":"🎟️","label":"Промокод −15%"},{"type":"rubles","amount":20,"icon":"💰","label":"20 ₽ на баланс"},{"type":"coins","amount":75,"icon":"🪙","label":"75 бонусных монет"},{"type":"product","product_key":"prompt_starter","icon":"📘","label":"PROMPT STARTER"},{"type":"promo","amount":20,"icon":"🎟️","label":"Промокод −20%"},{"type":"rubles","amount":30,"icon":"💰","label":"30 ₽ на баланс"},{"type":"coins","amount":100,"icon":"🪙","label":"100 бонусных монет"},{"type":"promo","amount":20,"icon":"🎟️","label":"Промокод −20%"},{"type":"product","product_key":"codex_master","icon":"💻","label":"CODEX MASTER"},{"type":"rubles","amount":40,"icon":"💰","label":"40 ₽ на баланс"},{"type":"coins","amount":125,"icon":"🪙","label":"125 бонусных монет"},{"type":"promo","amount":25,"icon":"🎟️","label":"Промокод −25%"},{"type":"product","product_key":"prompt_starter","icon":"📘","label":"PROMPT STARTER"},{"type":"rubles","amount":50,"icon":"💰","label":"50 ₽ на баланс"},{"type":"coins","amount":150,"icon":"🪙","label":"150 бонусных монет"},{"type":"promo","amount":30,"icon":"🎟️","label":"Промокод −30%"},{"type":"product","product_key":"codex_master","icon":"💻","label":"CODEX MASTER"},{"type":"rubles","amount":60,"icon":"💰","label":"60 ₽ на баланс"},{"type":"product","product_key":"ai_ultimate","icon":"✨","label":"AI ULTIMATE"},{"type":"coins","amount":175,"icon":"🪙","label":"175 бонусных монет"},{"type":"promo","amount":35,"icon":"🎟️","label":"Промокод −35%"},{"type":"rubles","amount":75,"icon":"💰","label":"75 ₽ на баланс"},{"type":"product","product_key":"prompt_starter","icon":"📘","label":"PROMPT STARTER"},{"type":"coins","amount":200,"icon":"🪙","label":"200 бонусных монет"},{"type":"promo","amount":40,"icon":"🎟️","label":"Промокод −40%"},{"type":"rubles","amount":100,"icon":"💰","label":"100 ₽ на баланс"},{"type":"product","product_key":"codex_master","icon":"💻","label":"CODEX MASTER"},{"type":"promo","amount":50,"icon":"🎟️","label":"Промокод −50%"},{"type":"rubles","amount":150,"icon":"💰","label":"150 ₽ на баланс"},{"type":"product","product_key":"ai_ultimate","icon":"✨","label":"AI ULTIMATE"}
+ ]
+}
+
 DIGITAL_PRODUCTS = {
     "prompt_starter": {"name": "PROMPT STARTER — 30 промптов", "price": 99},
     "codex_master": {"name": "CODEX MASTER — 50 промптов", "price": 149},
@@ -1231,6 +1241,22 @@ async def init_db():
                 xp INTEGER NOT NULL,
                 claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 UNIQUE(user_id, season_id, source_type, source_id)
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS digital_pass_reward_claims (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                season_id BIGINT NOT NULL REFERENCES digital_pass_seasons(id),
+                track TEXT NOT NULL CHECK (track IN ('free','premium')),
+                level INTEGER NOT NULL CHECK (level BETWEEN 1 AND 30),
+                reward_type TEXT NOT NULL,
+                reward_value TEXT,
+                promo_code TEXT,
+                delivery_status TEXT NOT NULL DEFAULT 'done',
+                claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(user_id, season_id, track, level)
             )
         """)
 
@@ -4764,6 +4790,29 @@ async def miniapp_pass_api(request):
                     FROM digital_pass_progress
                     WHERE user_id=$1 AND season_id=$2
                 """, user_id, season_id)
+                reward_claim_rows = await conn.fetch("""
+                    SELECT track, level, promo_code, delivery_status
+                    FROM digital_pass_reward_claims WHERE user_id=$1 AND season_id=$2
+                """, user_id, season_id)
+                reward_claims = {
+                    f"{row['track']}:{int(row['level'])}": {
+                        "claimed": row["delivery_status"] == "done",
+                        "pending": row["delivery_status"] == "pending",
+                        "promo_code": row["promo_code"]
+                    } for row in reward_claim_rows
+                }
+                reward_data = {
+                    track_name: [
+                        {"level": index + 1, **item,
+                         "claimed": reward_claims.get(f"{track_name}:{index + 1}", {}).get("claimed", False),
+                         "pending": reward_claims.get(f"{track_name}:{index + 1}", {}).get("pending", False),
+                         "promo_code": reward_claims.get(f"{track_name}:{index + 1}", {}).get("promo_code")}
+                        for index, item in enumerate(items)
+                    ] for track_name, items in DIGITAL_PASS_REWARDS.items()
+                }
+                wallet_balance = int(await conn.fetchval(
+                    "SELECT balance FROM user_balances WHERE user_id=$1", user_id
+                ) or 0)
                 claimed_today = bool(await conn.fetchval("""
                     SELECT EXISTS(
                         SELECT 1 FROM digital_pass_daily_claims
@@ -4803,11 +4852,179 @@ async def miniapp_pass_api(request):
                 {"key": "referral", "title": "Пригласи покупателя", "description": "Награждённых приглашённых в этом сезоне: " + str(referrals), "xp": 150, "done": referrals > 0}
             ],
             "premium_price": 399,
-            "max_level": 30
+            "max_level": 30,
+            "wallet_balance": wallet_balance,
+            "rewards": reward_data
         })
     except Exception:
         logging.exception("DIGITAL PASS load failed")
         return web.json_response({"ok": False, "error": "pass_load_failed"}, status=500)
+
+
+async def miniapp_pass_reward_claim_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData", ""))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    track = data.get("track")
+    try:
+        level = int(data.get("level"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_reward"}, status=400)
+    if track not in DIGITAL_PASS_REWARDS or not 1 <= level <= 30:
+        return web.json_response({"ok": False, "error": "invalid_reward"}, status=400)
+    reward = DIGITAL_PASS_REWARDS[track][level - 1]
+    product_file_id = None
+    if reward["type"] == "product":
+        async with pool.acquire() as conn:
+            product_file_id = await conn.fetchval(
+                "SELECT file_id FROM digital_product_files WHERE product_key=$1",
+                reward["product_key"]
+            )
+        if not product_file_id:
+            return web.json_response({"ok": False, "error": "reward_file_unavailable"}, status=409)
+    promo_code = None
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                season = await conn.fetchrow("""
+                    SELECT id FROM digital_pass_seasons
+                    WHERE is_active=TRUE AND ends_at>NOW() ORDER BY id DESC LIMIT 1
+                """)
+                if not season:
+                    return web.json_response({"ok": False, "error": "season_not_active"}, status=409)
+                season_id = int(season["id"])
+                progress = await conn.fetchrow("""
+                    SELECT xp, premium_unlocked FROM digital_pass_progress
+                    WHERE user_id=$1 AND season_id=$2 FOR UPDATE
+                """, user_id, season_id)
+                if not progress:
+                    return web.json_response({"ok": False, "error": "pass_not_started"}, status=409)
+                current_level = min(30, int(progress["xp"] or 0) // 100 + 1)
+                if level > current_level:
+                    return web.json_response({"ok": False, "error": "level_locked"}, status=409)
+                if track == "premium" and not progress["premium_unlocked"]:
+                    return web.json_response({"ok": False, "error": "premium_locked"}, status=403)
+                existing = await conn.fetchrow("""
+                    SELECT delivery_status, promo_code FROM digital_pass_reward_claims
+                    WHERE user_id=$1 AND season_id=$2 AND track=$3 AND level=$4 FOR UPDATE
+                """, user_id, season_id, track, level)
+                if existing:
+                    promo_code = existing["promo_code"]
+                    if reward["type"] != "product" or existing["delivery_status"] == "done":
+                        return web.json_response({"ok": True, "already_claimed": True, "promo_code": promo_code})
+                else:
+                    reward_value = str(reward.get("amount", reward.get("product_key", "")))
+                    delivery_status = "pending" if reward["type"] == "product" else "done"
+                    if reward["type"] == "coins":
+                        await conn.execute("INSERT INTO loyalty_accounts(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
+                        await conn.execute("""
+                            UPDATE loyalty_accounts SET points=points+$2,lifetime_earned=lifetime_earned+$2,updated_at=NOW()
+                            WHERE user_id=$1
+                        """, user_id, int(reward["amount"]))
+                        await conn.execute("""
+                            INSERT INTO loyalty_transactions(user_id,points,transaction_type,description)
+                            VALUES($1,$2,'achievement',$3)
+                        """, user_id, int(reward["amount"]), f"DIGITAL PASS · уровень {level}")
+                    elif reward["type"] == "rubles":
+                        await conn.execute("INSERT INTO user_balances(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
+                        await conn.execute("UPDATE user_balances SET balance=balance+$2,updated_at=NOW() WHERE user_id=$1", user_id, int(reward["amount"]))
+                        await conn.execute("""
+                            INSERT INTO balance_transactions(user_id,amount,transaction_type,status,description,completed_at)
+                            VALUES($1,$2,'deposit','completed',$3,NOW())
+                        """, user_id, int(reward["amount"]), f"Награда DIGITAL PASS · уровень {level}")
+                    elif reward["type"] == "promo":
+                        for _ in range(8):
+                            candidate = "PASS" + secrets.token_hex(3).upper()
+                            inserted = await conn.fetchval("""
+                                INSERT INTO promo_codes(code,discount_percent,max_uses,expires_at,owner_user_id)
+                                VALUES($1,$2,1,NOW()+INTERVAL '30 days',$3)
+                                ON CONFLICT(code) DO NOTHING RETURNING code
+                            """, candidate, int(reward["amount"]), user_id)
+                            if inserted:
+                                promo_code = inserted
+                                break
+                        if not promo_code:
+                            raise RuntimeError("Could not create unique pass promo code")
+                    await conn.execute("""
+                        INSERT INTO digital_pass_reward_claims
+                            (user_id,season_id,track,level,reward_type,reward_value,promo_code,delivery_status)
+                        VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+                    """, user_id, season_id, track, level, reward["type"], reward_value, promo_code, delivery_status)
+        if reward["type"] == "product":
+            try:
+                await bot.send_document(
+                    chat_id=user_id, document=product_file_id,
+                    caption=f"🎁 Награда DIGITAL PASS · уровень {level}\n{reward['label']}\nСпасибо за участие в сезоне!"
+                )
+                async with pool.acquire() as conn:
+                    await conn.execute("""
+                        UPDATE digital_pass_reward_claims SET delivery_status='done'
+                        WHERE user_id=$1 AND season_id=$2 AND track=$3 AND level=$4
+                    """, user_id, season_id, track, level)
+            except Exception:
+                logging.exception("DIGITAL PASS product reward delivery failed user=%s level=%s", user_id, level)
+                return web.json_response({"ok": False, "error": "reward_delivery_pending"}, status=503)
+        async with pool.acquire() as conn:
+            balance = int(await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id) or 0)
+            points = int(await conn.fetchval("SELECT points FROM loyalty_accounts WHERE user_id=$1", user_id) or 0)
+        return web.json_response({
+            "ok": True, "claimed": True, "type": reward["type"], "label": reward["label"],
+            "promo_code": promo_code, "balance": balance, "points": points
+        })
+    except Exception:
+        logging.exception("DIGITAL PASS reward claim failed")
+        return web.json_response({"ok": False, "error": "reward_claim_failed"}, status=500)
+
+
+async def miniapp_pass_premium_purchase_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData", ""))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    price = 399
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                season = await conn.fetchrow("""
+                    SELECT id FROM digital_pass_seasons
+                    WHERE is_active=TRUE AND ends_at>NOW() ORDER BY id DESC LIMIT 1
+                """)
+                if not season:
+                    return web.json_response({"ok": False, "error": "season_not_active"}, status=409)
+                season_id = int(season["id"])
+                await conn.execute("INSERT INTO digital_pass_progress(user_id,season_id) VALUES($1,$2) ON CONFLICT(user_id,season_id) DO NOTHING", user_id, season_id)
+                progress = await conn.fetchrow("""
+                    SELECT premium_unlocked FROM digital_pass_progress
+                    WHERE user_id=$1 AND season_id=$2 FOR UPDATE
+                """, user_id, season_id)
+                if progress["premium_unlocked"]:
+                    balance = int(await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id) or 0)
+                    return web.json_response({"ok": True, "already_unlocked": True, "balance": balance})
+                await conn.execute("INSERT INTO user_balances(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
+                new_balance = await conn.fetchval("""
+                    UPDATE user_balances SET balance=balance-$2,updated_at=NOW()
+                    WHERE user_id=$1 AND balance >= $2 RETURNING balance
+                """, user_id, price)
+                if new_balance is None:
+                    balance = int(await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id) or 0)
+                    return web.json_response({"ok": False, "error": "insufficient_balance", "balance": balance, "price": price}, status=409)
+                await conn.execute("UPDATE digital_pass_progress SET premium_unlocked=TRUE,updated_at=NOW() WHERE user_id=$1 AND season_id=$2", user_id, season_id)
+                await conn.execute("""
+                    INSERT INTO balance_transactions(user_id,amount,transaction_type,status,description,completed_at)
+                    VALUES($1,$2,'purchase','completed','Покупка DIGITAL PASS PREMIUM',NOW())
+                """, user_id, price)
+        return web.json_response({"ok": True, "unlocked": True, "balance": int(new_balance)})
+    except Exception:
+        logging.exception("DIGITAL PASS premium purchase failed")
+        return web.json_response({"ok": False, "error": "premium_purchase_failed"}, status=500)
+
 
 
 async def miniapp_data_api(request):
@@ -7786,6 +8003,8 @@ app.router.add_get("/", health)
 app.router.add_get("/health", health_check)
 app.router.add_get("/miniapp/data", miniapp_data_api)
 app.router.add_get("/miniapp/pass", miniapp_pass_api)
+app.router.add_post("/miniapp/pass/reward/claim", miniapp_pass_reward_claim_api)
+app.router.add_post("/miniapp/pass/premium/purchase", miniapp_pass_premium_purchase_api)
 app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
 app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
 app.router.add_get("/miniapp/admin/audit-log", miniapp_admin_audit_log_api)
