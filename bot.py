@@ -1004,6 +1004,25 @@ async def init_db():
             )
         """)
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS club_daily_checkins (
+                user_id BIGINT PRIMARY KEY, last_claim_date DATE NOT NULL,
+                streak_days INTEGER NOT NULL DEFAULT 1,
+                total_claims BIGINT NOT NULL DEFAULT 1,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS club_redemptions (
+                id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
+                request_key TEXT NOT NULL, reward_key TEXT NOT NULL,
+                points_spent BIGINT NOT NULL, reward_label TEXT NOT NULL,
+                promo_code TEXT, vip_until TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(user_id, request_key)
+            )
+        """)
+
         faq_seeded = await conn.fetchval(
             "SELECT setting_value FROM store_settings WHERE setting_key='faq_seeded'"
         )
@@ -1121,7 +1140,7 @@ async def init_db():
         await conn.execute("""
             INSERT INTO store_settings(setting_key, setting_value)
             VALUES('paid_case_enabled', 'false')
-            ON CONFLICT(setting_key) DO NOTHING
+            ON CONFLICT(setting_key) DO UPDATE SET setting_value='false'
         """)
 
 async def record_system_event(component: str, status: str, details: str):
@@ -4288,34 +4307,6 @@ def validate_telegram_init_data(init_data: str):
 
 
 
-async def miniapp_admin_paid_case_toggle_api(request):
-    try:
-        data = await request.json()
-    except Exception:
-        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
-    admin_id = validate_telegram_init_data(data.get("initData") if isinstance(data, dict) else None)
-    if admin_id is None:
-        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
-    if admin_id not in ADMIN_IDS:
-        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
-    enabled = data.get("enabled")
-    if not isinstance(enabled, bool):
-        return web.json_response({"ok": False, "error": "invalid_enabled"}, status=400)
-    async with pool.acquire() as conn:
-        stock = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
-        if enabled and int(stock or 0) < 1:
-            return web.json_response({"ok": False, "error": "case_out_of_stock"}, status=409)
-        await conn.execute("""
-            INSERT INTO store_settings(setting_key, setting_value)
-            VALUES('paid_case_enabled', $1)
-            ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value
-        """, "true" if enabled else "false")
-        await conn.execute("""
-            INSERT INTO admin_audit_log(admin_id, action, details)
-            VALUES($1, 'paid_case_toggle', $2)
-        """, admin_id, "enabled" if enabled else "disabled")
-    return web.json_response({"ok": True, "enabled": enabled, "stock": int(stock or 0)})
-
 async def miniapp_cases_open_api(request):
     try:
         data = await request.json()
@@ -4326,138 +4317,167 @@ async def miniapp_cases_open_api(request):
     user_id = validate_telegram_init_data(data.get("initData"))
     if user_id is None:
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
-
-    case_type = data.get("case_type")
-    if case_type not in ("daily", "paid"):
+    if data.get("case_type") != "daily":
         return web.json_response({"ok": False, "error": "invalid_case"}, status=400)
 
-    if case_type == "daily":
-        # One free opening per UTC day; all outcomes are small balance bonuses.
-        import secrets
-        reward = secrets.choice((5, 10, 15, 20))
-        async with pool.acquire() as conn:
-            async with conn.transaction():
-                await conn.execute("""
-                    INSERT INTO user_balances(user_id, balance)
-                    VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
-                """, user_id)
-                await conn.fetchrow("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
-                already = await conn.fetchval("""
-                    SELECT id FROM case_openings
-                    WHERE user_id=$1 AND case_type='daily'
-                      AND opened_day=(NOW() AT TIME ZONE 'UTC')::date
-                    FOR UPDATE
-                """, user_id)
-                if already:
-                    return web.json_response({"ok": False, "error": "daily_case_used"}, status=409)
-                await conn.execute("""
-                    UPDATE user_balances SET balance=balance+$2, updated_at=NOW()
-                    WHERE user_id=$1
-                """, user_id, reward)
-                await conn.execute("""
-                    INSERT INTO balance_transactions(user_id, amount, transaction_type, status, description, completed_at)
-                    VALUES($1, $2, 'deposit', 'completed', 'Бонус из бесплатного кейса', NOW())
-                """, user_id, reward)
-                await conn.execute("""
-                    INSERT INTO case_openings(user_id, case_type, reward_label, reward_amount)
-                    VALUES($1, 'daily', $2, $3)
-                """, user_id, f"{reward} ₽ на баланс", reward)
-                new_balance = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
-        return web.json_response({"ok": True, "case_type": "daily", "reward": f"{reward} ₽ на баланс", "balance": int(new_balance)})
-
-    # DIGITAL AI PREMIUM is a fixed, fully disclosed bundle; one per account.
-    async with pool.acquire() as conn:
-        paid_enabled = await conn.fetchval(
-            "SELECT setting_value FROM store_settings WHERE setting_key='paid_case_enabled'"
-        )
-    if str(paid_enabled or "false").lower() != "true":
-        return web.json_response({"ok": False, "error": "paid_case_disabled"}, status=403)
-
     import secrets
-    order_id = None
-    promo_code = None
+    reward = secrets.choice((5, 10, 15, 20))
     async with pool.acquire() as conn:
         async with conn.transaction():
-            await conn.execute("""
-                INSERT INTO user_balances(user_id, balance)
-                VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
+            await conn.execute("INSERT INTO user_balances(user_id,balance) VALUES($1,0) ON CONFLICT(user_id) DO NOTHING", user_id)
+            await conn.fetchrow("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
+            already = await conn.fetchval("""
+                SELECT id FROM case_openings WHERE user_id=$1 AND case_type='daily'
+                AND opened_day=(NOW() AT TIME ZONE 'UTC')::date FOR UPDATE
             """, user_id)
-            balance_row = await conn.fetchrow("SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE", user_id)
-            if int(balance_row["balance"] or 0) < 300:
-                return web.json_response({"ok": False, "error": "insufficient_balance"}, status=409)
-            claimed = await conn.fetchval("SELECT user_id FROM premium_case_claims WHERE user_id=$1 FOR UPDATE", user_id)
-            if claimed:
-                return web.json_response({"ok": False, "error": "premium_already_purchased"}, status=409)
-            token_row = await conn.fetchrow("""
-                SELECT id FROM codex_tokens
-                WHERE status='available'
-                ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
-            """)
-            if not token_row:
-                return web.json_response({"ok": False, "error": "case_out_of_stock"}, status=409)
+            if already:
+                return web.json_response({"ok": False, "error": "daily_case_used"}, status=409)
 
-            order_id = await conn.fetchval("""
-                INSERT INTO store_orders(
-                    user_id, product_key, product_name, status, quantity,
-                    total_amount, subtotal_amount, paid_at, payment_method
-                )
-                VALUES($1, 'codex', 'DIGITAL AI PREMIUM Bundle', 'paid', 1, 300, 300, NOW(), 'balance')
-                RETURNING id
-            """, user_id)
+            today = await conn.fetchval("SELECT (NOW() AT TIME ZONE 'UTC')::date")
+            streak_row = await conn.fetchrow("SELECT last_claim_date,streak_days FROM club_daily_checkins WHERE user_id=$1 FOR UPDATE", user_id)
+            if not streak_row:
+                streak_days = 1
+                await conn.execute("""
+                    INSERT INTO club_daily_checkins(user_id,last_claim_date,streak_days,total_claims)
+                    VALUES($1,$2,1,1)
+                """, user_id, today)
+            else:
+                streak_days = await conn.fetchval("""
+                    SELECT CASE WHEN $1::date=$2::date-1 THEN $3+1 ELSE 1 END
+                """, streak_row["last_claim_date"], today, int(streak_row["streak_days"] or 0))
+                await conn.execute("""
+                    UPDATE club_daily_checkins SET last_claim_date=$2,streak_days=$3,
+                    total_claims=total_claims+1,updated_at=NOW() WHERE user_id=$1
+                """, user_id, today, streak_days)
+
+            streak_bonus = 10 if streak_days == 3 else 25 if streak_days % 7 == 0 else 0
+            await conn.execute("UPDATE user_balances SET balance=balance+$2,updated_at=NOW() WHERE user_id=$1", user_id, reward)
             await conn.execute("""
-                UPDATE codex_tokens
-                SET status='delivered', reserved_order_id=$1, delivered_at=NOW()
-                WHERE id=$2 AND status='available'
-            """, order_id, token_row["id"])
-            await conn.execute("UPDATE user_balances SET balance=balance-300+150, updated_at=NOW() WHERE user_id=$1", user_id)
+                INSERT INTO balance_transactions(user_id,amount,transaction_type,status,description,completed_at)
+                VALUES($1,$2,'deposit','completed','Бонус из бесплатного кейса DIGITAL AI CLUB',NOW())
+            """, user_id, reward)
+            if streak_bonus:
+                await conn.execute("""
+                    INSERT INTO loyalty_accounts(user_id,points,lifetime_earned) VALUES($1,$2,$2)
+                    ON CONFLICT(user_id) DO UPDATE SET points=loyalty_accounts.points+EXCLUDED.points,
+                    lifetime_earned=loyalty_accounts.lifetime_earned+EXCLUDED.lifetime_earned,updated_at=NOW()
+                """, user_id, streak_bonus)
+                await conn.execute("""
+                    INSERT INTO loyalty_transactions(user_id,points,transaction_type,description)
+                    VALUES($1,$2,'achievement',$3)
+                """, user_id, streak_bonus, f"Серия ежедневных входов: {streak_days} дней")
+                await conn.execute("""
+                    INSERT INTO user_notifications(user_id,title,body)
+                    VALUES($1,'🔥 Бонус за серию DIGITAL AI CLUB',$2)
+                """, user_id, f"Серия: {streak_days} дней подряд. Начислено {streak_bonus} бонусных баллов.")
+            label = f"{reward} ₽ на баланс" + (f" + {streak_bonus} баллов за серию" if streak_bonus else "")
             await conn.execute("""
-                INSERT INTO balance_transactions(user_id, amount, transaction_type, status, description, completed_at)
-                VALUES($1, -300, 'purchase', 'completed', 'Покупка DIGITAL AI PREMIUM', NOW()),
-                      ($1, 150, 'deposit', 'completed', 'Бонус PREMIUM на баланс', NOW())
-            """, user_id)
-            await conn.execute("""
-                INSERT INTO user_profiles(user_id) VALUES($1)
-                ON CONFLICT(user_id) DO NOTHING
-            """, user_id)
-            vip_until = await conn.fetchval("""
-                UPDATE user_profiles
-                SET vip_until = GREATEST(COALESCE(vip_until, NOW()), NOW()) + INTERVAL '7 days'
-                WHERE user_id=$1 RETURNING vip_until
-            """, user_id)
-            for _ in range(5):
-                candidate = "DAI" + secrets.token_hex(4).upper()
-                inserted = await conn.fetchval("""
-                    INSERT INTO promo_codes(code, discount_percent, max_uses, expires_at, owner_user_id, product_key)
-                    VALUES($1, 25, 1, NOW() + INTERVAL '30 days', $2, 'codex')
-                    ON CONFLICT(code) DO NOTHING RETURNING code
-                """, candidate, user_id)
-                if inserted:
-                    promo_code = inserted
-                    break
-            if not promo_code:
-                raise RuntimeError("Could not create unique PREMIUM promo code")
-            await conn.execute("""
-                INSERT INTO premium_case_claims(user_id, order_id, promo_code)
-                VALUES($1, $2, $3)
-            """, user_id, order_id, promo_code)
-            await conn.execute("""
-                INSERT INTO case_openings(user_id, case_type, reward_label, reward_amount, order_id)
-                VALUES($1, 'paid', 'PREMIUM: 150 ₽ на баланс + 1 Codex + VIP 7 дней + промокод 25%', 150, $2)
-            """, user_id, order_id)
-            await conn.execute("""
-                INSERT INTO user_notifications(user_id, title, body)
-                VALUES($1, '✨ DIGITAL AI PREMIUM активирован',
-                       $2)
-            """, user_id, f"Начислено 150 ₽. VIP действует до {vip_until:%d.%m.%Y %H:%M UTC}. Персональный промокод {promo_code} даёт скидку 25% на один заказ Codex в течение 30 дней. Приоритетная поддержка включена в VIP.")
+                INSERT INTO case_openings(user_id,case_type,reward_label,reward_amount)
+                VALUES($1,'daily',$2,$3)
+            """, user_id, label, reward)
             new_balance = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
+            new_points = await conn.fetchval("SELECT points FROM loyalty_accounts WHERE user_id=$1", user_id)
 
-    delivered = await fulfill_paid_order(int(order_id))
     return web.json_response({
-        "ok": True, "case_type": "paid",
-        "reward": "150 ₽ на баланс + 1 Codex + VIP на 7 дней + персональный промокод 25% (один заказ Codex, 30 дней) + приоритетная поддержка",
-        "promo_code": promo_code, "vip_until": vip_until.isoformat(),
-        "order_id": int(order_id), "balance": int(new_balance),
-        "delivery_status": "sent" if delivered else "processing"
+        "ok": True, "case_type": "daily", "reward": f"{reward} ₽ на баланс",
+        "balance": int(new_balance or 0), "streak_days": int(streak_days),
+        "streak_bonus_points": int(streak_bonus), "loyalty_points": int(new_points or 0)
+    })
+
+
+async def miniapp_club_redeem_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+
+    reward_key = data.get("reward_key")
+    request_key = data.get("request_key")
+    rewards = {
+        "vip_1d": {"points": 300, "label": "VIP на 1 день", "vip_days": 1},
+        "vip_3d": {"points": 700, "label": "VIP на 3 дня", "vip_days": 3},
+        "coupon_5": {"points": 250, "label": "Промокод на скидку 5%", "discount": 5},
+        "coupon_10": {"points": 500, "label": "Промокод на скидку 10%", "discount": 10}
+    }
+    reward = rewards.get(reward_key)
+    if not reward:
+        return web.json_response({"ok": False, "error": "invalid_reward"}, status=400)
+    if not isinstance(request_key, str) or not 8 <= len(request_key) <= 100:
+        return web.json_response({"ok": False, "error": "invalid_request_key"}, status=400)
+
+    import secrets
+    promo_code = None
+    vip_until = None
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("INSERT INTO loyalty_accounts(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
+            account = await conn.fetchrow("SELECT points FROM loyalty_accounts WHERE user_id=$1 FOR UPDATE", user_id)
+            previous = await conn.fetchrow("""
+                SELECT reward_key,points_spent,reward_label,promo_code,vip_until
+                FROM club_redemptions WHERE user_id=$1 AND request_key=$2
+            """, user_id, request_key)
+            if previous:
+                return web.json_response({
+                    "ok": True, "duplicate": True, "reward_key": previous["reward_key"],
+                    "reward": previous["reward_label"], "points_spent": int(previous["points_spent"]),
+                    "promo_code": previous["promo_code"],
+                    "vip_until": previous["vip_until"].isoformat() if previous["vip_until"] else None,
+                    "points": int(account["points"] or 0)
+                })
+            points_cost = int(reward["points"])
+            if int(account["points"] or 0) < points_cost:
+                return web.json_response({"ok": False, "error": "insufficient_points",
+                    "points": int(account["points"] or 0), "required": points_cost}, status=409)
+
+            if "discount" in reward:
+                for _ in range(8):
+                    candidate = "CLUB" + secrets.token_hex(4).upper()
+                    inserted = await conn.fetchval("""
+                        INSERT INTO promo_codes(code,discount_percent,max_uses,expires_at,owner_user_id,product_key)
+                        VALUES($1,$2,1,NOW()+INTERVAL '30 days',$3,'codex')
+                        ON CONFLICT(code) DO NOTHING RETURNING code
+                    """, candidate, int(reward["discount"]), user_id)
+                    if inserted:
+                        promo_code = inserted
+                        break
+                if not promo_code:
+                    raise RuntimeError("Could not create unique DIGITAL AI CLUB promo code")
+            else:
+                await conn.execute("INSERT INTO user_profiles(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
+                vip_until = await conn.fetchval("""
+                    UPDATE user_profiles SET vip_until=GREATEST(COALESCE(vip_until,NOW()),NOW())
+                    + make_interval(days=>$2) WHERE user_id=$1 RETURNING vip_until
+                """, user_id, int(reward["vip_days"]))
+
+            await conn.execute("UPDATE loyalty_accounts SET points=points-$2,updated_at=NOW() WHERE user_id=$1", user_id, points_cost)
+            await conn.execute("""
+                INSERT INTO loyalty_transactions(user_id,points,transaction_type,description)
+                VALUES($1,$2,'redeem',$3)
+            """, user_id, -points_cost, f"Обмен баллов: {reward['label']}")
+            await conn.execute("""
+                INSERT INTO club_redemptions(user_id,request_key,reward_key,points_spent,reward_label,promo_code,vip_until)
+                VALUES($1,$2,$3,$4,$5,$6,$7)
+            """, user_id, request_key, reward_key, points_cost, reward["label"], promo_code, vip_until)
+            notice = f"{reward['label']}. Списано {points_cost} баллов."
+            if promo_code:
+                notice += f" Промокод {promo_code} действует 30 дней на один заказ Codex."
+            else:
+                notice += f" VIP действует до {vip_until:%d.%m.%Y %H:%M UTC}."
+            await conn.execute("""
+                INSERT INTO user_notifications(user_id,title,body)
+                VALUES($1,'🎁 Награда DIGITAL AI CLUB получена',$2)
+            """, user_id, notice)
+            remaining_points = await conn.fetchval("SELECT points FROM loyalty_accounts WHERE user_id=$1", user_id)
+
+    return web.json_response({
+        "ok": True, "reward_key": reward_key, "reward": reward["label"],
+        "points_spent": points_cost, "points": int(remaining_points or 0),
+        "promo_code": promo_code, "vip_until": vip_until.isoformat() if vip_until else None
     })
 
 
@@ -4507,13 +4527,8 @@ async def miniapp_data_api(request):
                     WHERE user_id=$1 AND case_type='daily'
                       AND opened_day=(NOW() AT TIME ZONE 'UTC')::date
                 )) AS daily_case_used,
-                (SELECT COUNT(*) FROM codex_tokens WHERE status='available') AS case_stock,
-                (SELECT setting_value FROM store_settings
-                 WHERE setting_key='paid_case_enabled') AS paid_case_enabled,
-                (SELECT balance FROM user_balances WHERE user_id=$1) AS balance,
-                (SELECT EXISTS(
-                    SELECT 1 FROM premium_case_claims WHERE user_id=$1
-                )) AS premium_claimed
+                (SELECT streak_days FROM club_daily_checkins WHERE user_id=$1) AS club_streak_days,
+                (SELECT balance FROM user_balances WHERE user_id=$1) AS balance
         """, user_id)
 
         price_value = stats["price_value"]
@@ -4528,10 +4543,8 @@ async def miniapp_data_api(request):
         referral_count = stats["referral_count"]
         referral_rewarded_count = stats["referral_rewarded_count"]
         daily_case_used = stats["daily_case_used"]
-        case_stock = stats["case_stock"]
-        paid_case_enabled = stats["paid_case_enabled"]
+        club_streak_days = stats["club_streak_days"]
         balance = stats["balance"]
-        premium_claimed = stats["premium_claimed"]
 
         achievement_rows = await conn.fetch("""
             SELECT achievement_key, reward_points, unlocked_at
@@ -4562,6 +4575,10 @@ async def miniapp_data_api(request):
         case_rows = await conn.fetch("""
             SELECT case_type, reward_label, reward_amount, order_id, created_at
             FROM case_openings WHERE user_id=$1 ORDER BY id DESC LIMIT 20
+        """, user_id)
+        club_redemption_rows = await conn.fetch("""
+            SELECT reward_label, points_spent, promo_code, vip_until, created_at
+            FROM club_redemptions WHERE user_id=$1 ORDER BY id DESC LIMIT 20
         """, user_id)
         support_rows = await conn.fetch("""
             SELECT id, message, status, priority
@@ -4658,17 +4675,20 @@ async def miniapp_data_api(request):
         } for row in review_rows],
         "cases": {
             "daily_available": not bool(daily_case_used),
-            "paid_price": 300,
-            "paid_reward": "150 ₽ на баланс + 1 Codex + VIP 7 дней + промокод 25%",
-            "paid_available": str(paid_case_enabled or "false").lower() == "true" and int(case_stock or 0) > 0,
-            "paid_case_enabled": str(paid_case_enabled or "false").lower() == "true",
-            "premium_claimed": bool(premium_claimed),
+            "streak_days": int(club_streak_days or 0),
             "history": [{
-                "type": row["case_type"],
-                "reward": row["reward_label"],
+                "type": row["case_type"], "reward": row["reward_label"],
                 "order_id": row["order_id"],
                 "created_at": row["created_at"].isoformat() if row["created_at"] else None
             } for row in case_rows]
+        },
+        "club": {
+            "redemptions": [{
+                "reward": row["reward_label"], "points_spent": int(row["points_spent"]),
+                "promo_code": row["promo_code"],
+                "vip_until": row["vip_until"].isoformat() if row["vip_until"] else None,
+                "created_at": row["created_at"].isoformat() if row["created_at"] else None
+            } for row in club_redemption_rows]
         },
         "support_tickets": [{"id": row["id"], "message": row["message"], "status": row["status"], "priority": row["priority"]} for row in support_rows],
         "bank": {
@@ -7314,7 +7334,7 @@ app.router.add_post("/miniapp/admin/balance-credit", miniapp_admin_balance_credi
 app.router.add_post("/miniapp/admin/broadcast", miniapp_admin_broadcast_api)
 app.router.add_get("/miniapp/admin/broadcast/status", miniapp_admin_broadcast_status_api)
 app.router.add_post("/miniapp/cases/open", miniapp_cases_open_api)
-app.router.add_post("/miniapp/admin/cases/paid-toggle", miniapp_admin_paid_case_toggle_api)
+app.router.add_post("/miniapp/club/redeem", miniapp_club_redeem_api)
 app.router.add_get(
     "/app",
     lambda request: web.FileResponse(os.path.join(os.path.dirname(__file__), "miniapp", "index.html"))
