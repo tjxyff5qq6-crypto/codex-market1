@@ -455,6 +455,12 @@ input,textarea,select{accent-color:#78baf0}
 }
 @media(prefers-reduced-motion:reduce){body:before,body:after{animation:none}}
 
+/* Payment actions: copy details and cancel order side by side */
+.payment-action-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:0 0 14px;min-width:0}
+.payment-action-row button{width:100%;min-width:0;min-height:44px;padding:9px 7px!important;font-size:11px;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+.payment-action-row .payment-cancel-button{border-color:#75424b;background:linear-gradient(145deg,#38212a,#241820);color:#ffc0c7}
+@media(max-width:350px){.payment-action-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}.payment-action-row button{font-size:10px;padding:8px 4px!important}}
+
 /* Top-up requisites open as a centered modal instead of extending the profile page */
 #profileTopupResult:has(.topup-bank-card){
  position:fixed!important;
@@ -682,14 +688,16 @@ input,textarea,select{accent-color:#78baf0}
 <div class="card">
 <div class="field-label">БАНК</div><div class="bank-value" id="bankName">—</div>
 <div class="field-label">НОМЕР КАРТЫ</div><div class="bank-value" id="bankCard">—</div>
-<button class="secondary topup-copy-button" id="copyOrderCard" style="margin:0 0 12px">Скопировать номер карты</button>
+<div class="payment-action-row">
+<button class="secondary topup-copy-button" id="copyOrderCard" style="margin:0">Скопировать реквизиты</button>
+<button class="secondary payment-cancel-button" id="cancelBankOrder" style="margin:0">✖ Отменить заказ</button>
+</div>
 <div class="field-label">ПОЛУЧАТЕЛЬ</div><div class="bank-value" id="bankRecipient">—</div>
 <div class="total"><span>К оплате · заказ <span id="bankOrder">—</span></span><strong id="bankTotal">—</strong></div>
 <p class="note">После перевода загрузи изображение чека. Оно будет отправлено администраторам на проверку. Не загружай документы с посторонними личными данными.</p>
 <label class="cta" for="receiptFile" style="display:block;text-align:center;cursor:pointer">Загрузить чек</label>
 <input id="receiptFile" type="file" accept="image/*">
 <div id="receiptMessage" class="note"></div>
-<button class="secondary" id="cancelBankOrder">✖ Отменить заказ</button>
 <button class="secondary" id="toOrders">Перейти к моим заказам</button>
 </div>
 </section>
