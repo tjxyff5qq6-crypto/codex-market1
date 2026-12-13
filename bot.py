@@ -6785,7 +6785,7 @@ async def miniapp_admin_pr_discover_api(request):
                             r"<[^>]+>", " ",
                             page[max(0, match.start()-180):match.end()+180]
                         ))
-                        context = re.sub(r"\\s+", " ", context).strip()
+                        context = re.sub(r"\s+", " ", context).strip()
                         lowered = context.lower()
                         if any(word in lowered for word in (
                             "casino", "gambling", "betting", "adult", "onlyfans",
