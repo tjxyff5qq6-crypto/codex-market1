@@ -642,6 +642,7 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
 <label class="field-label" for="prCampaignDate">ДАТА И ВРЕМЯ ПУБЛИКАЦИИ</label>
 <input id="prCampaignDate" type="datetime-local" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 10px">
 <button class="cta" id="prScheduleButton">🗓 Запланировать публикацию</button>
+<button class="secondary" id="prPublishNowButton">🚀 Опубликовать сейчас во все подключённые чаты</button>
 <div id="prCreateResult" class="note"></div>
 </div>
 <div class="card">
@@ -2194,6 +2195,19 @@ $("#prAddChatButton").addEventListener("click",async()=>{
   out.textContent="✓ Подключена площадка: "+result.title+". Она будет получать следующие кампании, пока активна.";
   out.className="note success";$("#prChatReference").value="";$("#prChatPermission").checked=false;await loadAdminPrChats();
  }catch(e){out.textContent="Не удалось подключить площадку: "+e.message;out.className="note error";}
+ finally{btn.disabled=false;}
+});
+$("#prPublishNowButton").addEventListener("click",async()=>{
+ const btn=$("#prPublishNowButton"),out=$("#prCreateResult");
+ const title=$("#prCampaignTitle").value.trim(),message=$("#prCampaignMessage").value.trim();
+ if(!title||!message){out.textContent="Заполни заголовок и текст рекламного поста.";out.className="note error";return;}
+ if(!confirm("Опубликовать пост в @DIGITAL_AI77 и во все активные площадки с подтверждённым разрешением?"))return;
+ btn.disabled=true;out.textContent="Запускаем кампанию…";out.className="note";
+ try{
+  await api("/miniapp/admin/pr/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"create",title,message,scheduled_at:new Date().toISOString()})});
+  out.textContent="✓ Кампания запущена. Бот начнёт публикацию в ближайшем цикле планировщика.";
+  out.className="note success";$("#prCampaignTitle").value="";$("#prCampaignMessage").value="";await loadAdminPr();
+ }catch(e){out.textContent="Не удалось запустить кампанию: "+e.message;out.className="note error";}
  finally{btn.disabled=false;}
 });
 $("#prScheduleButton").addEventListener("click",async()=>{
