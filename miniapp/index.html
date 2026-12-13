@@ -52,6 +52,10 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .chat-message{max-width:88%;padding:10px 12px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4;font-size:14px}.chat-message.user{align-self:flex-end;background:#49316f;border:1px solid #7450a5}.chat-message.admin{align-self:flex-start;background:#202033;border:1px solid #39364f}.chat-meta{font-size:10px;color:#c0bad0;margin-top:5px}.chat-empty{color:var(--muted);text-align:center;padding:25px 8px;font-size:13px}
 .faq-list{display:grid;gap:9px}.faq-item{border:1px solid var(--line);border-radius:13px;background:#171624;overflow:hidden}.faq-item summary{padding:13px 14px;cursor:pointer;font-weight:650;list-style:none}.faq-item summary::-webkit-details-marker{display:none}.faq-item summary:after{content:"＋";float:right;color:var(--muted)}.faq-item[open] summary:after{content:"−"}.faq-answer{padding:0 14px 14px;color:var(--muted);font-size:13px;line-height:1.55;white-space:pre-wrap}.faq-admin-item{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:9px;background:#171624}.faq-admin-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.faq-admin-actions button{width:auto;margin:0;padding:8px 10px;flex:1}
 
+/* Вертикальная прокрутка DIGITAL PASS остаётся внутри Mini App */
+#perks{touch-action:pan-y;overscroll-behavior-y:contain}
+#perks .pass-track-scroll{touch-action:pan-x;overscroll-behavior-x:contain}
+
 /* DIGITAL PASS — две игровые горизонтальные дорожки */
 .pass-tracks-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:18px}
 .pass-track-hint{font-size:10px;color:var(--muted)}
@@ -365,6 +369,12 @@ function show(page){
   const pages=["shop","checkout","payment","orders","profile","perks","support"];
   if(!pages.includes(page))page="shop";
   activePage=page;
+  // Не даём Telegram сворачивать Mini App при вертикальной прокрутке DIGITAL PASS.
+  // На остальных страницах возвращаем стандартные жесты Telegram.
+  try{
+    if(page==="perks")tg?.disableVerticalSwipes?.();
+    else tg?.enableVerticalSwipes?.();
+  }catch(e){console.warn("Не удалось переключить вертикальные свайпы Telegram:",e);}
   pages.forEach(id=>{const section=$("#"+id);if(section)section.classList.toggle("hidden",id!==page);});
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
   if(["orders","profile","perks","support"].includes(page))loadData(false);
