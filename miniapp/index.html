@@ -647,6 +647,10 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
 </div>
 <div class="card">
 <div class="section">🗂 Рекламные площадки</div>
+<p class="note">Автопоиск открытых групп и чатов по публичным каталогам. Найденные варианты требуют ручной проверки правил и разрешения администратора.</p>
+<button class="cta" id="prDiscoverButton">🔎 Найти рекламные площадки</button>
+<div id="prDiscoveryResult" class="note"></div>
+<div id="prDiscoveryList" class="order-meta">Нажми «Найти рекламные площадки», чтобы начать поиск.</div>
 <p class="note">Добавляй группы и каналы, где администратор разрешил публикации. Бот должен быть администратором площадки. Внешние чаты без согласия не используются.</p>
 <label class="field-label" for="prChatReference">ПУБЛИЧНАЯ ССЫЛКА, @USERNAME ИЛИ CHAT_ID</label>
 <input id="prChatReference" maxlength="100" placeholder="@example или -1001234567890" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 10px">
@@ -2183,6 +2187,29 @@ async function loadAdminPr(){
  finally{adminPrLoading=null;}})();return adminPrLoading;
 }
 $("#refreshPrCampaigns").addEventListener("click",loadAdminPr);
+
+$("#prDiscoverButton").addEventListener("click",async()=>{
+ const btn=$("#prDiscoverButton"),out=$("#prDiscoveryResult"),root=$("#prDiscoveryList");
+ btn.disabled=true;btn.textContent="🔎 Ищем в открытых каталогах…";out.textContent="Проверяем публичные каталоги. Это может занять несколько секунд.";root.replaceChildren();
+ try{
+  const data=await api("/miniapp/admin/pr/discover?initData="+encodeURIComponent(tg.initData));
+  out.textContent=data.notice+" Найдено кандидатов: "+data.count+".";
+  out.className="note";
+  if(!data.candidates.length){root.textContent="Подходящие публичные группы не найдены. Попробуй позже.";return;}
+  data.candidates.forEach(item=>{
+   const card=document.createElement("div");card.className="order";card.style.marginTop="8px";
+   const head=document.createElement("div");head.className="order-head";
+   const name=document.createElement("strong");name.textContent="@"+item.username;
+   const status=document.createElement("span");status.className="status status-new";status.textContent="На проверке";head.append(name,status);
+   const desc=document.createElement("div");desc.className="order-meta";desc.textContent=item.source+" · "+item.description;
+   const actions=document.createElement("div");actions.className="faq-admin-actions";
+   const open=document.createElement("button");open.className="secondary";open.textContent="Открыть группу";open.addEventListener("click",()=>window.open(item.url,"_blank","noopener"));
+   const use=document.createElement("button");use.className="secondary";use.textContent="Проверить подключение";use.addEventListener("click",()=>{$("#prChatReference").value="@"+item.username;$("#prChatPermission").scrollIntoView({behavior:"smooth",block:"center"});});
+   actions.append(open,use);card.append(head,desc,actions);root.append(card);
+  });
+ }catch(e){out.textContent="Не удалось выполнить поиск: "+e.message;out.className="note error";root.textContent="Попробуй повторить поиск позже.";}
+ finally{btn.disabled=false;btn.textContent="🔎 Найти рекламные площадки";}
+});
 $("#refreshPrChats").addEventListener("click",loadAdminPrChats);
 $("#prAddChatButton").addEventListener("click",async()=>{
  const btn=$("#prAddChatButton"),out=$("#prChatResult");
