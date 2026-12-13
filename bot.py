@@ -15,7 +15,7 @@ import hashlib
 import secrets
 import base64
 from cryptography.fernet import Fernet, InvalidToken
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, quote
 
 
 from aiohttp import web
@@ -6738,76 +6738,88 @@ async def miniapp_admin_pr_api(request):
 
 
 async def miniapp_admin_pr_discover_api(request):
-    """Find public promotion/community candidates; never auto-join or auto-post."""
+    """Search a public, read-only Telegram directory; never auto-join or auto-post."""
     admin_id = validate_telegram_init_data(request.query.get("initData", ""))
     if admin_id is None:
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
     if admin_id not in ADMIN_IDS:
         return web.json_response({"ok": False, "error": "forbidden"}, status=403)
 
-    sources = [
-        ("ChatCrawler · маркетинг", "https://chatcrawler.app/ru/c/t/marketing/groups?lang=ru"),
-        ("ChatCrawler · реклама Telegram", "https://chatcrawler.app/ru/c/t/marketing/telegram_ads/groups?lang=ru"),
-        ("ChatCrawler · PR и брендинг", "https://chatcrawler.app/ru/c/t/marketing/pr_branding/groups?lang=ru"),
+    # Telediscover documents an anonymous, read-only public directory API.
+    # Each search returns up to eight listings; no account or API key is required.
+    queries = [
+        "взаимный пиар",
+        "взаимная реклама",
+        "взаимопиар",
+        "реклама продвижение",
+        "mutual promotion",
+        "telegram advertising",
     ]
     found = {}
     diagnostics = []
-    timeout = aiohttp.ClientTimeout(total=25, connect=8)
+    timeout = aiohttp.ClientTimeout(total=30, connect=8)
     headers = {
         "User-Agent": "Mozilla/5.0 (compatible; DIGITAL-AI-PR-Machine/1.0)",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "ru,en-US;q=0.8,en;q=0.6",
+        "Accept": "application/json",
     }
     try:
         async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
-            for source_name, source_url in sources:
-                stat = {"source": source_name, "url": source_url, "http_status": None,
-                        "page_chars": 0, "handles_found": 0, "accepted": 0, "error": None}
+            for query in queries:
+                stat = {"query": query, "http_status": None, "received": 0, "accepted": 0, "error": None}
+                url = "https://telediscover.com/api/v1/search/" + quote(query, safe="")
                 try:
-                    async with session.get(source_url, allow_redirects=True) as response:
+                    async with session.get(url, allow_redirects=True) as response:
                         stat["http_status"] = response.status
-                        stat["final_url"] = str(response.url)
+                        if response.status == 404:
+                            diagnostics.append(stat)
+                            continue
                         if response.status != 200:
                             stat["error"] = "HTTP " + str(response.status)
                             diagnostics.append(stat)
+                            if response.status == 429:
+                                break
                             continue
-                        page = await response.text(errors="ignore")
-                    stat["page_chars"] = len(page)
-                    matches = list(re.finditer(r"@([A-Za-z][A-Za-z0-9_]{4,31})", page))
-                    stat["handles_found"] = len(matches)
-
-                    # These are already category-specific marketing pages. Do not
-                    # require marketing keywords near each handle: nearby cards can
-                    # otherwise incorrectly filter valid groups.
-                    for match in matches:
-                        username = match.group(1)
-                        context = unescape(re.sub(
-                            r"<[^>]+>", " ",
-                            page[max(0, match.start()-180):match.end()+180]
-                        ))
-                        context = re.sub(r"\s+", " ", context).strip()
-                        lowered = context.lower()
-                        if any(word in lowered for word in (
-                            "casino", "gambling", "betting", "adult", "onlyfans",
-                            "казино", "ставки", "18+", "порно", "вебкам"
-                        )):
+                        payload = await response.json(content_type=None)
+                    if not isinstance(payload, list):
+                        stat["error"] = "Unexpected JSON format"
+                        diagnostics.append(stat)
+                        continue
+                    stat["received"] = len(payload)
+                    for item in payload:
+                        if not isinstance(item, dict):
+                            continue
+                        username = str(item.get("username") or "").strip().lstrip("@")
+                        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+                            continue
+                        # The discovery feature is specifically for group chats,
+                        # not broadcast channels. The directory marks these as supergroup.
+                        if item.get("type") != "supergroup":
+                            continue
+                        language = str(item.get("language") or "").strip().lower()
+                        if language and language not in ("ru", "rus", "russian", "русский"):
                             continue
                         key = username.lower()
                         if key in found:
                             continue
+                        name = str(item.get("name") or item.get("clean_name") or username)
+                        description = str(item.get("short_description") or "")
+                        category = str(item.get("category") or "")
+                        members = item.get("total_members")
+                        member_text = ""
+                        if isinstance(members, (int, float)) and members >= 0:
+                            member_text = " · участников: " + str(int(members))
                         found[key] = {
                             "username": username,
                             "url": "https://t.me/" + username,
-                            "source": source_name,
-                            "source_url": source_url,
-                            "description": context[:360]
+                            "source": "Telediscover · " + (category or "публичный каталог"),
+                            "description": (name + (" · " + description if description else "") + member_text)[:360]
                         }
                         stat["accepted"] += 1
                         if len(found) >= 60:
                             break
                 except Exception as source_exc:
                     stat["error"] = str(source_exc)[:220]
-                    logging.warning("PR discovery failed for %s: %s", source_url, stat["error"])
+                    logging.warning("PR discovery query %r failed: %s", query, stat["error"])
                 diagnostics.append(stat)
                 if len(found) >= 60:
                     break
