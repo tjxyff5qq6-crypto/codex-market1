@@ -74,6 +74,16 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .pass-progress-bar{height:9px;background:#292638;border-radius:99px;overflow:hidden}
 .pass-progress-bar>div{height:100%;width:0;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px;transition:width .25s}
 /* DIGITAL PASS — две игровые горизонтальные дорожки */
+.digital-pass-banner{position:relative;isolation:isolate;overflow:hidden;text-align:center;padding:23px 15px 19px;margin:0 0 17px;border:1px solid #67517f;border-radius:18px;background:radial-gradient(ellipse at 50% -20%,rgba(157,111,211,.34),transparent 58%),linear-gradient(145deg,#211a30 0%,#15131f 58%,#282018 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 9px 24px rgba(0,0,0,.18)}
+.digital-pass-banner:before,.digital-pass-banner:after{content:"";position:absolute;z-index:-1;width:115px;height:1px;top:50%;background:linear-gradient(90deg,transparent,#c7a2f0,transparent);opacity:.55}
+.digital-pass-banner:before{left:-32px;transform:rotate(-35deg)}.digital-pass-banner:after{right:-32px;transform:rotate(35deg)}
+.digital-pass-mark{display:flex;align-items:center;justify-content:center;gap:7px;font-size:24px;font-weight:850;letter-spacing:.13em;line-height:1;color:#f4efff;text-shadow:0 2px 16px rgba(187,145,239,.35)}
+.digital-pass-mark strong{color:#d5b4ff;font-weight:950}
+.digital-pass-mark-icon{font-size:20px;color:#e5c77e;text-shadow:0 0 14px rgba(229,199,126,.65)}
+.digital-pass-season{display:inline-block;margin-top:13px;padding:5px 13px;border:1px solid rgba(222,190,255,.38);border-radius:99px;background:rgba(151,112,190,.16);color:#e2c8ff;font-size:10px;font-weight:900;letter-spacing:.22em}
+.digital-pass-date-label{margin-top:13px;color:#9d93ad;font-size:9px;font-weight:800;letter-spacing:.16em}
+.digital-pass-dates{margin-top:4px;color:#f0d69b;font-size:12px;font-weight:750;letter-spacing:.025em}
+.digital-pass-banner-glow{position:absolute;z-index:-1;left:50%;bottom:-65px;width:180px;height:100px;transform:translateX(-50%);background:rgba(174,126,224,.13);filter:blur(28px);border-radius:50%;pointer-events:none}
 .pass-tracks-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:18px}
 .pass-track-hint{font-size:10px;color:var(--muted)}
 .pass-track-block{border:1px solid var(--line);border-radius:15px;padding:12px;margin-top:12px;background:linear-gradient(145deg,#191827,#12111c);overflow:hidden}
@@ -307,9 +317,13 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="card"><div class="eyebrow">💰 БОНУСЫ К ПОПОЛНЕНИЮ</div><div class="section">Множители пополнения баланса</div><div class="order-meta">🥉 Bronze — x1,20<br>🥈 Silver — x1,30<br>🥇 Gold — x1,40<br>💎 Platinum — x1,50<br>👑 Временный VIP — дополнительно +0,15 к множителю.<br><br>VIP-аккаунт не даёт дополнительного бонуса к пополнению.</div></div>
 
 <div class="card" id="digitalPassCard">
-<div class="eyebrow">🎟️ СЕЗОННЫЙ ПРОПУСК</div>
-<h2 style="margin:6px 0">DIGITAL PASS</h2>
-<div class="note" id="passSeasonDates">Загрузка сезона…</div>
+<div class="digital-pass-banner">
+ <div class="digital-pass-mark"><span class="digital-pass-mark-icon">✦</span><span>DIGITAL</span><strong>PASS</strong></div>
+ <div class="digital-pass-season">SEASON 1</div>
+ <div class="digital-pass-date-label">СЕЗОН ПРОХОДИТ</div>
+ <div class="digital-pass-dates" id="passSeasonDates">Загрузка сезона…</div>
+ <div class="digital-pass-banner-glow"></div>
+</div>
 <div class="pass-tracks-heading">
  <div class="section">Линейки наград</div>
  <div class="pass-track-hint">Листай уровни по горизонтали →</div>
