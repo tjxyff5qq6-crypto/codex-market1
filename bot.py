@@ -6609,7 +6609,7 @@ async def run_pr_scheduler():
                 continue
             try:
                 post_text = (
-                    f"{due['title']}\\n\\n{due['message']}\\n\\n"
+                    f"{due['title']}\n\n{due['message']}\n\n"
                     f"🔗 Открыть DIGITAL AI: {PUBLIC_URL}/pr/{due['tracking_code']}"
                 )
                 channel_sent = await bot.send_message(
