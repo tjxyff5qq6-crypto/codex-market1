@@ -953,7 +953,20 @@ async def init_db():
                     time.monotonic() - index_started
                 )
 
-        await conn.execute("""\n            CREATE TABLE IF NOT EXISTS faq_items (\n                id BIGSERIAL PRIMARY KEY,\n                category TEXT NOT NULL,\n                question TEXT NOT NULL,\n                answer TEXT NOT NULL,\n                is_active BOOLEAN NOT NULL DEFAULT TRUE,\n                sort_order INTEGER NOT NULL DEFAULT 0,\n                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\n                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n            )\n        """)\n\n        faq_seeded = await conn.fetchval(
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS faq_items (
+                id BIGSERIAL PRIMARY KEY,
+                category TEXT NOT NULL,
+                question TEXT NOT NULL,
+                answer TEXT NOT NULL,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+
+        faq_seeded = await conn.fetchval(
             "SELECT setting_value FROM store_settings WHERE setting_key='faq_seeded'"
         )
         if faq_seeded != "true":
