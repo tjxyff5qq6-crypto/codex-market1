@@ -5275,10 +5275,24 @@ async def miniapp_admin_users_manage_api(request):
     if owner_id != OWNER_ADMIN_ID:
         return web.json_response({"ok": False, "error": "owner_only"}, status=403)
     action = data.get("action")
-    try:
-        target_id = int(data.get("user_id", 0))
-    except (TypeError, ValueError):
-        return web.json_response({"ok": False, "error": "invalid_user_id"}, status=400)
+    target_value = str(data.get("user_id", "")).strip()
+    if target_value.startswith("@"):
+        username = target_value[1:].strip()
+        if not username or not username.replace("_", "").isalnum() or not 5 <= len(username) <= 32:
+            return web.json_response({"ok": False, "error": "invalid_user_id"}, status=400)
+        async with pool.acquire() as conn:
+            target_id = await conn.fetchval(
+                "SELECT user_id FROM telegram_users WHERE LOWER(username)=LOWER($1)",
+                username
+            )
+        if not target_id:
+            return web.json_response({"ok": False, "error": "username_not_found"}, status=404)
+        target_id = int(target_id)
+    else:
+        try:
+            target_id = int(target_value)
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "invalid_user_id"}, status=400)
     if target_id <= 0:
         return web.json_response({"ok": False, "error": "invalid_user_id"}, status=400)
     if target_id == OWNER_ADMIN_ID:
