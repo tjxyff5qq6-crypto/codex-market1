@@ -3,6 +3,9 @@ import os
 import logging
 import asyncio
 import asyncpg
+import aiohttp
+import re
+from html import unescape
 import time
 from datetime import datetime, timezone, timedelta
 import json
@@ -6734,6 +6737,74 @@ async def miniapp_admin_pr_api(request):
     ]})
 
 
+async def miniapp_admin_pr_discover_api(request):
+    """Find public promotion/community candidates; never auto-join or auto-post."""
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+
+    sources = [
+        ("ChatCrawler · маркетинг", "https://chatcrawler.app/c/t/marketing/groups?lang=ru"),
+        ("ChatCrawler · реклама Telegram", "https://chatcrawler.app/c/t/marketing/telegram_ads/groups?lang=ru"),
+        ("ChatCrawler · PR и брендинг", "https://chatcrawler.app/c/t/marketing/pr_branding/groups?lang=ru"),
+    ]
+    found = {}
+    timeout = aiohttp.ClientTimeout(total=18, connect=7)
+    headers = {"User-Agent": "DIGITAL-AI-PR-Machine/1.0 (+public-catalog-discovery)"}
+    try:
+        async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
+            for source_name, source_url in sources:
+                try:
+                    async with session.get(source_url, allow_redirects=True) as response:
+                        if response.status != 200:
+                            logging.warning("PR discovery source %s returned HTTP %s", source_url, response.status)
+                            continue
+                        page = await response.text(errors="ignore")
+                    # Catalog cards contain public Telegram handles. Keep only likely
+                    # mutual-promo/marketing communities and exclude unrelated risky niches.
+                    for match in re.finditer(r"@([A-Za-z][A-Za-z0-9_]{4,31})", page):
+                        username = match.group(1)
+                        context = unescape(re.sub(r"<[^>]+>", " ", page[max(0, match.start()-650):match.end()+650]))
+                        context = re.sub(r"\s+", " ", context).strip()
+                        lowered = context.lower()
+                        if any(word in lowered for word in (
+                            "casino", "gambling", "betting", "adult", "onlyfans",
+                            "crypto", "forex", "шок-контент", "казино", "ставки",
+                            "18+", "порно", "крипто", "инвестицион"
+                        )):
+                            continue
+                        if not any(word in lowered for word in (
+                            "marketing", "advertis", "promotion", "smm", "community",
+                            "взаим", "пиар", "реклам", "продвиж", "маркетинг",
+                            "telegram advertising", "pr & branding"
+                        )):
+                            continue
+                        found.setdefault(username.lower(), {
+                            "username": username,
+                            "url": "https://t.me/" + username,
+                            "source": source_name,
+                            "source_url": source_url,
+                            "description": context[:360]
+                        })
+                except Exception as source_exc:
+                    logging.warning("PR discovery failed for %s: %s", source_url, str(source_exc)[:250])
+    except Exception as exc:
+        logging.exception("PR discovery request failed")
+        return web.json_response({"ok": False, "error": "discovery_unavailable",
+            "detail": str(exc)[:220]}, status=502)
+
+    candidates = list(found.values())[:60]
+    return web.json_response({
+        "ok": True,
+        "source_count": len(sources),
+        "count": len(candidates),
+        "candidates": candidates,
+        "notice": "Это публичные кандидаты из каталога, а не подтверждённые рекламные площадки. Проверь правила и получи согласие администратора."
+    })
+
+
 async def miniapp_admin_pr_chats_api(request):
     admin_id = validate_telegram_init_data(request.query.get("initData", ""))
     if admin_id is None:
@@ -8597,6 +8668,7 @@ app.router.add_post("/miniapp/pass/premium/purchase", miniapp_pass_premium_purch
 app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
 app.router.add_get("/miniapp/admin/pr", miniapp_admin_pr_api)
 app.router.add_post("/miniapp/admin/pr/manage", miniapp_admin_pr_manage_api)
+app.router.add_get("/miniapp/admin/pr/discover", miniapp_admin_pr_discover_api)
 app.router.add_get("/miniapp/admin/pr/chats", miniapp_admin_pr_chats_api)
 app.router.add_post("/miniapp/admin/pr/chats/manage", miniapp_admin_pr_chats_manage_api)
 app.router.add_get("/pr/{code}", pr_campaign_redirect)
