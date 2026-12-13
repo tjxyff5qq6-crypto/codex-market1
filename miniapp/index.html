@@ -1106,7 +1106,7 @@ async function loadAdminAuditLog(){
   const detailLabels={refund_id:"Заявка на возврат",order_id:"Заказ",user_id:"Покупатель",target_user_id:"Покупатель",amount:"Сумма",balance_delta:"Изменение баланса",points:"Баллы",vip_days:"Дней VIP",transaction_id:"Операция пополнения",ticket_id:"Обращение",review_id:"Отзыв",offer_id:"Предложение",code:"Промокод",discount:"Скидка",price:"Цена за единицу",sales_enabled:"Продажи",operation:"Тип операции",enabled:"Статус",active:"Статус"};
   const formatAuditDetails=(action,raw)=>{
    if(!raw)return "Подробности не указаны";
-   const parts=String(raw).split(/;\\s*/);
+   const parts=String(raw).split(/;\s*/);
    if(parts.some(part=>part.includes("="))){
     return parts.map(part=>{
      const pos=part.indexOf("=");if(pos<0)return part;
@@ -1119,7 +1119,7 @@ async function loadAdminAuditLog(){
      return (detailLabels[key]||key)+": "+shown;
     }).join(" · ");
    }
-   return String(raw).replace(/\\benabled\\b/gi,"включено").replace(/\\bdisabled\\b/gi,"выключено");
+   return String(raw).replace(/\benabled\b/gi,"включено").replace(/\bdisabled\b/gi,"выключено");
   };
   data.items.forEach(item=>{
    const card=document.createElement("div");card.className="order";
