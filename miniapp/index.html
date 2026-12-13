@@ -641,23 +641,44 @@ $("#receiptFile").addEventListener("change",async event=>{
 });
 $("#toOrders").addEventListener("click",()=>show("orders"));
 $("#refreshOrders").addEventListener("click",loadData);
+function renderTopupPayment(result){
+ const root=$("#profileTopupResult");root.replaceChildren();root.className="note success";
+ const intro=document.createElement("div");
+ intro.textContent="Заявка №"+result.transaction_id+" · "+money(result.amount)+" ₽. Переведи точную сумму по реквизитам:";
+ root.append(intro);
+ const bank=document.createElement("div");bank.style.marginTop="10px";bank.style.padding="12px";bank.style.border="1px solid var(--line)";bank.style.borderRadius="12px";
+ const bankName=document.createElement("div");bankName.style.fontWeight="800";bankName.textContent=result.bank||"Альфа-Банк";
+ const card=document.createElement("div");card.style.fontSize="18px";card.style.fontWeight="900";card.style.letterSpacing="1px";card.style.margin="8px 0";card.textContent=result.card_number||"Реквизиты не настроены";
+ const copy=document.createElement("button");copy.className="secondary";copy.textContent="Скопировать номер карты";copy.style.margin="0";
+ copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(result.card_number);copy.textContent="✓ Скопировано";}catch(e){copy.textContent="Не удалось скопировать";}});
+ const amount=document.createElement("div");amount.textContent="К переводу: "+money(result.amount)+" ₽";amount.style.marginTop="8px";amount.style.fontWeight="800";
+ bank.append(bankName,card,copy,amount);root.append(bank);
+ const hint=document.createElement("p");hint.className="muted";hint.style.margin="10px 0 6px";hint.textContent="После перевода прикрепи чек (JPG, PNG, WEBP или PDF, до 5 МБ). Зачисление произойдёт только после проверки администратором.";
+ root.append(hint);
+ const file=document.createElement("input");file.type="file";file.accept="image/jpeg,image/png,image/webp,application/pdf";file.style.display="block";file.style.width="100%";
+ const upload=document.createElement("button");upload.className="cta";upload.textContent="Отправить чек";upload.style.marginTop="9px";
+ const status=document.createElement("div");status.className="muted";status.style.marginTop="8px";
+ upload.addEventListener("click",async()=>{
+  const selected=file.files?.[0];if(!selected){status.textContent="Сначала выбери файл чека.";return;}
+  if(selected.size>5*1024*1024){status.textContent="Файл больше 5 МБ.";return;}
+  const form=new FormData();form.append("transaction_id",String(result.transaction_id));form.append("file",selected);
+  upload.disabled=true;status.textContent="Отправляем чек администраторам…";
+  try{await api("/miniapp/balance/topup/receipt",{method:"POST",body:form});status.textContent="✓ Чек отправлен администраторам. Ожидай проверки.";file.disabled=true;upload.textContent="Чек отправлен";}
+  catch(e){status.textContent="Не удалось отправить чек: "+e.message;upload.disabled=false;}
+ });
+ root.append(file,upload,status);
+}
 $("#profileTopupAmounts").addEventListener("click",async(event)=>{
  const button=event.target.closest("[data-topup-amount]");
  if(!button||button.disabled)return;
  const amount=Number(button.dataset.topupAmount),root=$("#profileTopupResult");
  const buttons=[...$("#profileTopupAmounts").querySelectorAll("button")];
- buttons.forEach(item=>item.disabled=true);
- root.textContent="Отправляем заявку…";root.className="note";
+ buttons.forEach(item=>item.disabled=true);root.textContent="Готовим реквизиты…";root.className="note";
  try{
   const result=await api("/miniapp/balance/topup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,amount})});
-  if(result.pending){
-   root.textContent="У тебя уже есть незавершённая заявка №"+result.transaction_id+" на "+money(result.amount)+". Дождись её обработки.";
-  }else{
-   root.textContent="✓ Заявка №"+result.transaction_id+" на "+money(result.amount)+" отправлена администраторам. После проверки баланс обновится, а уведомление придёт в Telegram.";
-  }
-  root.className="note success";
+  renderTopupPayment(result);
  }catch(e){
-  root.textContent="Не удалось создать заявку: "+e.message;root.className="note error";
+  root.textContent=e.message==="topup_card_not_configured"?"Пополнение временно недоступно: администратор ещё не настроил реквизиты в Render.":"Не удалось создать заявку: "+e.message;root.className="note error";
  }finally{buttons.forEach(item=>item.disabled=false);}
 });
 $("#profileOrders").addEventListener("click",()=>show("orders"));
@@ -861,6 +882,7 @@ async function loadAdminTopups(force=false){
    const meta=document.createElement("div");meta.className="order-meta";meta.textContent=tx.amount.toLocaleString("ru-RU")+" ₽ · Пользователь ID "+tx.user_id;
    const date=document.createElement("div");date.className="muted";date.style.marginTop="6px";date.textContent=tx.created_at?new Date(tx.created_at).toLocaleString("ru-RU"):"";
    card.append(head,meta,date);
+   const receipt=document.createElement("div");receipt.className="muted";receipt.style.marginTop="5px";receipt.textContent=tx.receipt_submitted_at?"🧾 Чек получен":"🕓 Чек не загружен";card.append(receipt);
    if(tx.description){const desc=document.createElement("div");desc.className="muted";desc.style.marginTop="4px";desc.textContent=tx.description;card.append(desc);}
    if(tx.status==="pending"){
     const actions=document.createElement("div");actions.style.display="flex";actions.style.gap="7px";actions.style.marginTop="10px";
