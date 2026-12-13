@@ -644,7 +644,7 @@ $("#createOffer").addEventListener("click",async()=>{
  }catch(e){result.textContent="Не удалось создать предложение: "+e.message;result.className="note error";}
  finally{btn.disabled=false;}
 });
-document.querySelectorAll(".shop-tab").forEach(b=>b.addEventListener("click",()=>{const tab=b.dataset.shopTab;if(tab==="admin"&&$("#adminShopTab").classList.contains("hidden"))return;document.querySelectorAll(".shop-tab").forEach(x=>x.classList.toggle("active",x===b));$("#shopProductPane").classList.toggle("hidden",tab!=="product");$("#shopReviewsPane").classList.toggle("hidden",tab!=="reviews");$("#shopAdminPane").classList.toggle("hidden",tab!=="admin");if(tab==="admin")loadData();}));
+document.querySelectorAll(".shop-tab").forEach(b=>b.addEventListener("click",()=>{const tab=b.dataset.shopTab;if(tab==="admin"&&$("#adminShopTab").classList.contains("hidden"))return;document.querySelectorAll(".shop-tab").forEach(x=>x.classList.toggle("active",x===b));$("#shopProductPane").classList.toggle("hidden",tab!=="product");$("#shopReviewsPane").classList.toggle("hidden",tab!=="reviews");$("#shopAdminPane").classList.toggle("hidden",tab!=="admin");}));
 document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
 $("#copyRef").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("#refLink").textContent);$("#copyRef").textContent="Ссылка скопирована";}catch(e){alert("Не удалось скопировать автоматически. Выдели ссылку и скопируй её.");}});
 $("#togglePaidCase").addEventListener("click",async()=>{
@@ -723,9 +723,13 @@ setInterval(()=>{if(activePage==="support"&&activeSupportTicket)loadSupportChat(
 
 
 
-async function loadAdminUsers(){
- const root=$("#adminUsersList");if(!root)return;root.textContent="Загружаем список…";
- try{const data=await api("/miniapp/admin/users?initData="+encodeURIComponent(tg.initData));root.replaceChildren();
+let adminUsersLoaded=false, adminUsersLoading=null;
+async function loadAdminUsers(force=false){
+ const root=$("#adminUsersList");if(!root)return;
+ if(adminUsersLoaded&&!force)return;
+ if(adminUsersLoading)return adminUsersLoading;
+ root.textContent="Загружаем список…";
+ adminUsersLoading=(async()=>{try{const data=await api("/miniapp/admin/users?initData="+encodeURIComponent(tg.initData));root.replaceChildren();
   if(!data.admins.length){root.textContent="Администраторов пока нет.";return;}
   data.admins.forEach(admin=>{
    const row=document.createElement("div");row.className="admin-line";
@@ -739,20 +743,25 @@ async function loadAdminUsers(){
     row.append(remove);
    }
    root.append(row);
-  });
+  });adminUsersLoaded=true;
  }catch(e){root.textContent="Не удалось загрузить список: "+e.message;}
+ finally{adminUsersLoading=null;}})();return adminUsersLoading;
 }
 $("#addAdminButton").addEventListener("click",async()=>{
  const input=$("#newAdminId"),out=$("#adminManagementResult"),btn=$("#addAdminButton"),userId=input.value.trim();
  if(!/^(?:\d{5,20}|@[A-Za-z0-9_]{5,32})$/.test(userId)){out.textContent="Введи Telegram ID или @username.";out.className="note error";return;}
  btn.disabled=true;out.textContent="Добавляем администратора…";
- try{await api("/miniapp/admin/users/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"add",user_id:userId})});input.value="";out.textContent="Администратор добавлен.";out.className="note success";await loadAdminUsers();}
+ try{await api("/miniapp/admin/users/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"add",user_id:userId})});input.value="";out.textContent="Администратор добавлен.";out.className="note success";adminUsersLoaded=false;await loadAdminUsers(true);}
  catch(e){out.textContent="Не удалось добавить: "+e.message;out.className="note error";}
  finally{btn.disabled=false;}
 });
-async function loadPendingReviews(){
- const root=$("#pendingReviewsList");if(!root)return;root.textContent="Загружаем отзывы…";
- try{const data=await api("/miniapp/admin/reviews");root.replaceChildren();
+let pendingReviewsLoaded=false, pendingReviewsLoading=null;
+async function loadPendingReviews(force=false){
+ const root=$("#pendingReviewsList");if(!root)return;
+ if(pendingReviewsLoaded&&!force)return;
+ if(pendingReviewsLoading)return pendingReviewsLoading;
+ root.textContent="Загружаем отзывы…";
+ pendingReviewsLoading=(async()=>{try{const data=await api("/miniapp/admin/reviews");root.replaceChildren();
  if(!data.reviews.length){root.textContent="Новых отзывов на модерации нет.";return;}
  data.reviews.forEach(review=>{
   const card=document.createElement("div");card.className="order";card.style.marginTop="9px";
@@ -767,8 +776,9 @@ async function loadPendingReviews(){
   const moderate=async(action,button)=>{approve.disabled=true;reject.disabled=true;button.textContent=action==="approve"?"Публикуем…":"Отклоняем…";try{await api("/miniapp/admin/reviews/moderate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,review_id:review.id,action})});card.remove();if(!root.children.length)root.textContent="Новых отзывов на модерации нет.";}catch(e){approve.disabled=false;reject.disabled=false;button.textContent=action==="approve"?"✓ Опубликовать":"Отклонить";alert("Не удалось обработать отзыв: "+e.message);}};
   approve.addEventListener("click",()=>moderate("approve",approve));reject.addEventListener("click",()=>moderate("reject",reject));
   actions.append(approve,reject);card.append(head,comment,date,actions);root.append(card);
- });
+ });pendingReviewsLoaded=true;
  }catch(e){root.textContent="Не удалось загрузить отзывы: "+e.message;}
+ finally{pendingReviewsLoading=null;}})();return pendingReviewsLoading;
 }
 
 async function loadAdminAnalytics(){
@@ -794,7 +804,7 @@ async function loadAdminSystem(){
 }
 document.querySelectorAll(".admin-tab").forEach(btn=>btn.addEventListener("click",()=>{const tab=btn.dataset.adminTab;document.querySelectorAll(".admin-tab").forEach(x=>x.classList.toggle("active",x===btn));$("#adminToolsPane").classList.toggle("hidden",tab!=="tools");$("#adminAnalyticsPane").classList.toggle("hidden",tab!=="analytics");$("#adminSystemPane").classList.toggle("hidden",tab!=="system");if(tab==="tools"){loadPendingReviews();if(!$("#adminManagementCard").classList.contains("hidden"))loadAdminUsers();}if(tab==="analytics")loadAdminAnalytics();if(tab==="system")loadAdminSystem();}));
 $("#refreshSystem").addEventListener("click",loadAdminSystem);
-$("#refreshPendingReviews").addEventListener("click",loadPendingReviews);
+$("#refreshPendingReviews").addEventListener("click",()=>{pendingReviewsLoaded=false;loadPendingReviews(true);});
 $("#refreshAnalytics").addEventListener("click",loadAdminAnalytics);
 $("#saveAdminSettings").addEventListener("click",async()=>{const btn=$("#saveAdminSettings"),out=$("#adminSettingsResult"),price=Number($("#adminPrice").value),sales_enabled=$("#adminSalesEnabled").checked;if(!Number.isInteger(price)||price<1||price>1000000){out.textContent="Цена должна быть от 1 до 1 000 000 ₽.";out.className="note error";return;}if(!confirm("Сохранить цену "+money(price)+" и настройки продаж?"))return;btn.disabled=true;try{await api("/miniapp/admin/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,price,sales_enabled})});out.textContent="Настройки магазина сохранены.";out.className="note success";await loadAdminAnalytics();await loadData();}catch(e){out.textContent="Не удалось сохранить: "+e.message;out.className="note error";}finally{btn.disabled=false;}});
 setInterval(()=>{if(activePage==="shop"&&!$("#shopAdminPane").classList.contains("hidden")&&!$("#adminSystemPane").classList.contains("hidden"))loadAdminSystem();},15000);
