@@ -1038,7 +1038,7 @@ passTasksToggle?.addEventListener("click",()=>{
  passTasksToggle.textContent=opening?"📋 Скрыть задания":"📋 Открыть задания";
 });
 let cachedOrders=[],activeOrderFilter="all";
-const orderStatusClass={"Новый":"status-new","Оплачен":"status-paid","В обработке":"status-processing","Готов":"status-ready","Выполнен":"status-done","Отменён":"status-cancelled","Ожидает оплаты":"status-new","На проверке":"status-processing","Зачислено":"status-done","Отклонено":"status-cancelled"};
+const orderStatusClass={"Новый":"status-new","Оплачен":"status-paid","В обработке":"status-processing","Готов":"status-ready","Выполнен":"status-done","Отменён":"status-cancelled","Ожидает оплаты":"status-new","На проверке":"status-processing","Зачислено":"status-done","Отклонено":"status-cancelled","Возврат на рассмотрении":"status-processing","Возврат одобрен":"status-processing","Отказ в возврате":"status-cancelled","Возвращено":"status-done"};
 function renderOrders(){
  const list=$("#ordersList");list.replaceChildren();
  const counts={"Новый":0,"Оплачен":0,"В обработке":0,"Готов":0,"Выполнен":0,"Отменён":0,"Ожидает оплаты":0,"На проверке":0,"Зачислено":0,"Отклонено":0};
@@ -1060,7 +1060,7 @@ function renderOrders(){
   const el=document.createElement("div");el.className="order";
   const head=document.createElement("div");head.className="order-head";
   const id=document.createElement("span");id.textContent=(order.entry_type==="topup"?"Пополнение №":"Заказ №")+order.id;
-  const status=document.createElement("span");status.className="status "+(orderStatusClass[order.status]||"");status.textContent=order.status;
+  const status=document.createElement("span");const refundBadgeLabels={pending:"Возврат на рассмотрении",approved:"Возврат одобрен",rejected:"Отказ в возврате",refunded:"Возвращено"};const displayStatus=refundBadgeLabels[order.refund_status]||order.status;status.className="status "+(orderStatusClass[displayStatus]||"");status.textContent=displayStatus;
   head.append(id,status);el.append(head);
   const meta=document.createElement("div");meta.className="order-meta";
   meta.textContent=order.entry_type==="topup"
@@ -1084,7 +1084,7 @@ function renderOrders(){
       try{
         const result=await api("/miniapp/refunds",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order_id:order.id,reason:reasons[reason.trim()],details})});
         order.can_refund=false;order.refund_status="pending";
-        const info=document.createElement("div");info.className="note";info.textContent="Заявка №"+result.request_id+" отправлена. Мы сообщим о решении.";refundBtn.replaceWith(info);
+        renderOrders();
       }catch(e){refundBtn.disabled=false;refundBtn.textContent="↩ Запросить возврат";alert("Не удалось отправить заявку: "+e.message);}
     });
     el.append(refundBtn);
