@@ -461,6 +461,12 @@ input,textarea,select{accent-color:#78baf0}
 .payment-action-row .payment-cancel-button{border-color:#75424b;background:linear-gradient(145deg,#38212a,#241820);color:#ffc0c7}
 @media(max-width:350px){.payment-action-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}.payment-action-row button{font-size:10px;padding:8px 4px!important}}
 
+/* Top-up modal: block page gestures while keeping the dialog scrollable */
+#topupModalBackdrop{position:fixed;inset:0;z-index:999;background:rgba(2,8,16,.78);touch-action:none;overscroll-behavior:contain}
+html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll-behavior:none!important;touch-action:none!important}
+#profileTopupResult:has(.topup-bank-card){z-index:1000!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch}
+.topup-cancel-button{width:100%;margin-top:10px!important;border:1px solid #8b4652!important;background:linear-gradient(145deg,#48232d,#2a1820)!important;color:#ffd0d5!important}
+.topup-cancel-button:disabled{opacity:.55}
 /* Top-up requisites open as a centered modal instead of extending the profile page */
 #profileTopupResult:has(.topup-bank-card){
  position:fixed!important;
@@ -1440,8 +1446,16 @@ $("#cancelBankOrder").addEventListener("click",async()=>{
 $("#copyOrderCard").addEventListener("click",async()=>{const value=$("#bankCard").textContent.trim();const button=$("#copyOrderCard");try{await navigator.clipboard.writeText(value);button.textContent="✓ Номер скопирован";}catch(e){button.textContent="Не удалось скопировать";}});
 $("#toOrders").addEventListener("click",()=>show("orders"));
 $("#refreshOrders").addEventListener("click",loadData);
+function closeTopupModal(){
+ $("#topupModalBackdrop")?.remove();
+ document.documentElement.classList.remove("topup-modal-open");
+ document.body.classList.remove("topup-modal-open");
+}
 function renderTopupPayment(result){
  const root=$("#profileTopupResult");root.replaceChildren();root.className="note success";
+ closeTopupModal();
+ const backdrop=document.createElement("div");backdrop.id="topupModalBackdrop";document.body.append(backdrop);
+ document.documentElement.classList.add("topup-modal-open");document.body.classList.add("topup-modal-open");
  const intro=document.createElement("div");
  intro.textContent="Заявка №"+result.transaction_id+" · переведи "+money(result.amount)+" ₽:";
  root.append(intro);
@@ -1460,6 +1474,21 @@ function renderTopupPayment(result){
  const recipientValue=addDetail("👤 ПОЛУЧАТЕЛЬ",result.recipient_name||"Не указано");
  const copy=document.createElement("button");copy.className="secondary topup-copy-button";copy.textContent="Скопировать номер карты";copy.style.margin="0";
  copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(result.card_number||"");copy.textContent="✓ Номер скопирован";}catch(e){copy.textContent="Не удалось скопировать";}});
+ const cancel=document.createElement("button");cancel.className="secondary topup-cancel-button";cancel.textContent="✖ Отменить заявку";
+ cancel.addEventListener("click",async()=>{
+  if(!confirm("Отменить заявку на пополнение №"+result.transaction_id+"?"))return;
+  cancel.disabled=true;cancel.textContent="Отменяем…";
+  try{
+   await api("/miniapp/balance/topup/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,transaction_id:Number(result.transaction_id)})});
+   closeTopupModal();root.replaceChildren();root.className="note success";root.textContent="Заявка №"+result.transaction_id+" отменена.";
+   $("#profileTopupAmounts").querySelectorAll("button").forEach(item=>item.disabled=false);
+   $("#customTopupButton").disabled=false;
+   await loadData(true);
+  }catch(e){
+   cancel.disabled=false;cancel.textContent="✖ Отменить заявку";
+   alert(e.message==="topup_not_pending"?"Заявка уже обработана или чек отправлен. Отмена недоступна.":"Не удалось отменить заявку: "+e.message);
+  }
+ });
  const copyRow=document.createElement("div");copyRow.className="topup-copy-row";copyRow.append(copy);bank.append(copyRow);
  const amount=document.createElement("div");amount.className="topup-bank-amount";amount.textContent="К переводу: "+money(result.amount)+" ₽";bank.append(amount);root.append(bank);
  const hint=document.createElement("p");hint.className="muted";hint.style.margin="10px 0 6px";hint.textContent="После перевода прикрепи чек (JPG, PNG, WEBP или PDF, до 5 МБ). Зачисление произойдёт только после проверки администратором.";
@@ -1475,7 +1504,7 @@ function renderTopupPayment(result){
   try{
    await api("/miniapp/balance/topup/receipt",{method:"POST",body:form});
    status.textContent="✓ Чек отправлен администраторам. Ожидай проверки — статус обновится автоматически.";
-   file.disabled=true;upload.textContent="Чек отправлен";
+   file.disabled=true;upload.textContent="Чек отправлен";cancel.disabled=true;cancel.textContent="Заявка на проверке — отмена недоступна";
    const transactionId=Number(result.transaction_id);
    const checkStatus=async()=>{
     try{
@@ -1486,6 +1515,13 @@ function renderTopupPayment(result){
       root.textContent="✓ Пополнение №"+transactionId+" подтверждено. Зачислено "+money(current.credited_amount||current.amount)+" ₽ (бонус "+money(current.bonus_amount||0)+" ₽).";
       $("#profileBalance").textContent=money(current.balance);
       $("#profileTopupAmounts").querySelectorAll("button").forEach(item=>item.disabled=false);
+      await loadData(true);
+      return;
+     }
+     if(current.status==="cancelled"){
+      closeTopupModal();root.replaceChildren();root.className="note error";root.textContent="Заявка №"+transactionId+" отменена.";
+      $("#profileTopupAmounts").querySelectorAll("button").forEach(item=>item.disabled=false);
+      $("#customTopupButton").disabled=false;
       await loadData(true);
       return;
      }
@@ -1504,7 +1540,7 @@ function renderTopupPayment(result){
   }
   catch(e){status.textContent="Не удалось отправить чек: "+e.message;upload.disabled=false;}
  });
- root.append(file,upload,status);
+ root.append(file,upload,status,cancel);
 }
 async function createBalanceTopup(amount){
  const root=$("#profileTopupResult");
