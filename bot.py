@@ -514,6 +514,12 @@ async def init_db():
             )
         """)
 
+        # Speeds up the admin moderation queue (only unpublished reviews are queried).
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_reviews_pending_created
+            ON reviews(created_at ASC) WHERE is_published=FALSE
+        """)
+
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS user_balances (
                 user_id BIGINT PRIMARY KEY,
