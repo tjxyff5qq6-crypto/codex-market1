@@ -163,6 +163,40 @@ async def fulfill_paid_order(order_id: int):
                     """, int(order['user_id']),
                         f"VIP-аккаунт активирован до {vip_until:%d.%m.%Y %H:%M UTC}.")
                 return True
+            if order['product_key'] in DIGITAL_PRODUCTS:
+                product_file_id = await conn.fetchval(
+                    "SELECT file_id FROM digital_product_files WHERE product_key=$1",
+                    order['product_key']
+                )
+                user_id = int(order['user_id'])
+                if not product_file_id:
+                    await conn.execute("UPDATE store_orders SET status='processing', updated_at=NOW() WHERE id=$1", order_id)
+                    missing_file = True
+                else:
+                    missing_file = False
+            else:
+                missing_file = False
+            if order['product_key'] in DIGITAL_PRODUCTS:
+                if missing_file:
+                    await notify_admins(f"⚠️ Для товара {order['product_key']} не загружен PDF. Отправьте файл с подписью /setpdf {order['product_key']}.")
+                    return False
+                try:
+                    await bot.send_document(
+                        user_id, product_file_id,
+                        caption=f"✅ Оплата подтверждена!\n\n{order['product_name']}\nЗаказ №{order_id}\n\nСпасибо за покупку DIGITAL AI."
+                    )
+                    async with pool.acquire() as conn:
+                        async with conn.transaction():
+                            await conn.execute("UPDATE store_orders SET status='done', delivery_note='PDF автоматически отправлен в Telegram', updated_at=NOW() WHERE id=$1", order_id)
+                            await conn.execute("INSERT INTO store_order_status_history(order_id,status) VALUES($1,'done')", order_id)
+                            await reward_referrer(conn, user_id, order_id)
+                            await award_loyalty_for_order(conn, user_id, order_id, int(order['total_amount'] or 0))
+                            await conn.execute("INSERT INTO user_notifications(user_id,title,body) VALUES($1,$2,$3)", user_id, "📘 Цифровой товар выдан", f"{order['product_name']} отправлен в Telegram.")
+                    return True
+                except Exception:
+                    logging.exception("Digital PDF delivery failed for order %s", order_id)
+                    await notify_admins(f"⚠️ Не удалось отправить PDF по заказу №{order_id}. Проверьте файл товара.")
+                    return False
             if order['product_key'] != 'codex':
                 return False
             existing = await conn.fetchrow(
@@ -298,6 +332,13 @@ PRODUCTS = {
     }
 }
 
+ 
+
+DIGITAL_PRODUCTS = {
+    "prompt_starter": {"name": "PROMPT STARTER — 30 промптов", "price": 99},
+    "codex_master": {"name": "CODEX MASTER — 50 промптов", "price": 149},
+    "ai_ultimate": {"name": "AI ULTIMATE — 100 промптов", "price": 199}
+}
 
 
 STATUSES = {
@@ -1184,6 +1225,15 @@ async def init_db():
                 xp INTEGER NOT NULL,
                 claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 UNIQUE(user_id, season_id, source_type, source_id)
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS digital_product_files (
+                product_key TEXT PRIMARY KEY,
+                file_id TEXT NOT NULL,
+                file_name TEXT,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
 
@@ -3968,6 +4018,32 @@ async def cancel_delivery(message: Message):
 
 
 
+@dp.message(F.document)
+async def handle_digital_product_pdf_upload(message: Message):
+    user_id = message.from_user.id
+    caption = (message.caption or "").strip().split()
+    if user_id not in ADMIN_IDS or len(caption) != 2 or caption[0].lower() not in ("/setpdf", "setpdf"):
+        return
+    product_key = caption[1].lower()
+    if product_key not in DIGITAL_PRODUCTS:
+        await message.answer("Неизвестный товар. Ключи: prompt_starter, codex_master, ai_ultimate.")
+        return
+    document = message.document
+    file_name = document.file_name or "digital_product.pdf"
+    if not file_name.lower().endswith(".pdf") or (document.mime_type and document.mime_type != "application/pdf"):
+        await message.answer("Нужен PDF-файл. Отправь документ с подписью /setpdf " + product_key)
+        return
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """INSERT INTO digital_product_files(product_key,file_id,file_name,updated_at)
+               VALUES($1,$2,$3,NOW())
+               ON CONFLICT(product_key) DO UPDATE SET file_id=EXCLUDED.file_id,file_name=EXCLUDED.file_name,updated_at=NOW()""",
+            product_key, document.file_id, file_name
+        )
+    await audit_admin_action(user_id, "digital_product_file_uploaded", f"product={product_key}; file={file_name}")
+    await message.answer(f"✅ PDF для {DIGITAL_PRODUCTS[product_key]['name']} сохранён. Автовыдача включена.")
+
+
 @dp.message(F.photo)
 async def handle_receipt_photo(message: Message):
     user_id = message.from_user.id
@@ -5367,6 +5443,71 @@ async def miniapp_order_api(request):
             "recipient": "IVAN IVANOV"
         }
     })
+
+
+async def miniapp_digital_product_order_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    key, method, idem = data.get("key"), data.get("method"), data.get("idempotency_key")
+    if key not in DIGITAL_PRODUCTS or method not in ("balance", "bank"):
+        return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
+    if not isinstance(idem, str) or not 16 <= len(idem) <= 80:
+        return web.json_response({"ok": False, "error": "invalid_idempotency_key"}, status=400)
+    item = DIGITAL_PRODUCTS[key]
+    async with pool.acquire() as conn:
+        file_id = await conn.fetchval("SELECT file_id FROM digital_product_files WHERE product_key=$1", key)
+        if not file_id:
+            return web.json_response({"ok": False, "error": "product_file_unavailable"}, status=409)
+        async with conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", str(user_id), idem)
+            existing = await conn.fetchrow(
+                "SELECT o.id,o.payment_method,o.total_amount FROM miniapp_idempotency_keys k JOIN store_orders o ON o.id=k.order_id WHERE k.user_id=$1 AND k.idempotency_key=$2",
+                user_id, idem
+            )
+            if existing:
+                if existing["payment_method"] == "balance":
+                    bal = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
+                    return web.json_response({"ok": True, "method": "balance", "order_id": int(existing["id"]), "balance": int(bal or 0), "total": int(existing["total_amount"])})
+                return web.json_response({"ok": True, "method": "bank", "order_id": int(existing["id"]), "total": int(existing["total_amount"]), "bank": {"name": "АЛЬФА БАНК", "card": "XXXX XXXX XXXX XXXX", "recipient": "IVAN IVANOV"}})
+            if method == "balance":
+                await conn.execute("INSERT INTO user_balances(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
+                new_balance = await conn.fetchval(
+                    "UPDATE user_balances SET balance=balance-$2,updated_at=NOW() WHERE user_id=$1 AND balance >= $2 RETURNING balance",
+                    user_id, item["price"]
+                )
+                if new_balance is None:
+                    bal = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
+                    return web.json_response({"ok": False, "error": "insufficient_balance", "balance": int(bal or 0), "total": item["price"]}, status=409)
+                order_id = await conn.fetchval(
+                    """INSERT INTO store_orders(user_id,product_key,product_name,status,payment_method,paid_at,quantity,subtotal_amount,discount_amount,total_amount)
+                       VALUES($1,$2,$3,'new','balance',NOW(),1,$4,0,$4) RETURNING id""",
+                    user_id, key, item["name"], item["price"]
+                )
+                await conn.execute(
+                    """INSERT INTO balance_transactions(user_id,amount,transaction_type,status,description,completed_at)
+                       VALUES($1,$2,'purchase','completed',$3,NOW())""",
+                    user_id, item["price"], f"Покупка {item['name']} · заказ №{order_id}"
+                )
+            else:
+                order_id = await conn.fetchval(
+                    """INSERT INTO store_orders(user_id,product_key,product_name,payment_method,quantity,subtotal_amount,discount_amount,total_amount)
+                       VALUES($1,$2,$3,'bank',1,$4,0,$4) RETURNING id""",
+                    user_id, key, item["name"], item["price"]
+                )
+            await conn.execute("INSERT INTO miniapp_idempotency_keys(user_id,idempotency_key,order_id) VALUES($1,$2,$3)", user_id, idem, order_id)
+            await conn.execute("INSERT INTO store_order_status_history(order_id,status) VALUES($1,'new')", order_id)
+    if method == "balance":
+        await fulfill_paid_order(order_id)
+        await audit_admin_action(user_id, "digital_product_purchase", f"order_id={order_id}; product={key}; amount={item['price']}")
+        return web.json_response({"ok": True, "method": "balance", "order_id": order_id, "balance": int(new_balance), "total": item["price"]})
+    return web.json_response({"ok": True, "method": "bank", "order_id": order_id, "total": item["price"], "bank": {"name": "АЛЬФА БАНК", "card": "XXXX XXXX XXXX XXXX", "recipient": "IVAN IVANOV"}})
 
 
 async def miniapp_vip_order_api(request):
@@ -7598,6 +7739,7 @@ app.router.add_post("/miniapp/admin/offers", miniapp_admin_offer_create_api)
 app.router.add_post("/miniapp/admin/offers/toggle", miniapp_admin_offer_toggle_api)
 app.router.add_post("/miniapp/promo", miniapp_promo_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
+app.router.add_post("/miniapp/digital-product/order", miniapp_digital_product_order_api)
 app.router.add_post("/miniapp/vip/order", miniapp_vip_order_api)
 app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
 app.router.add_post("/miniapp/support", miniapp_support_api)
