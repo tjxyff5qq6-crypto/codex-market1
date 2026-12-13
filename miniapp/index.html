@@ -123,6 +123,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .pass-level-state{font-size:9px;color:var(--muted);text-align:center;min-height:12px}
 .pass-claim-btn{width:100%;margin:0;padding:6px 3px;border-radius:7px;font-size:9px;font-weight:800;background:#554274;color:#fff;border:1px solid #a98bd455}
 .pass-claim-btn:disabled{opacity:.55;background:#34313e;border-color:#ffffff10;color:var(--muted)}
+.pass-promo-code{width:100%;margin:0;padding:5px 2px;border-radius:6px;background:#7f61c522;border:1px solid #b99aff55;color:#e6d9ff;font-size:8px;font-weight:800;letter-spacing:.2px;overflow-wrap:anywhere}
 .premium-track .pass-claim-btn{background:#765523;border-color:#e1b75b66;color:#fff2d3}
 .pass-premium-buy{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;padding-top:11px;border-top:1px solid #66502e}
 .pass-premium-buy strong{font-size:12px}
@@ -561,6 +562,15 @@ async function loadDigitalPass(){
     const rewardLabel=document.createElement("span");rewardLabel.textContent=item.label||"Награда";
     reward.append(rewardIcon,rewardLabel);
     const status=document.createElement("div");status.className="pass-level-state";
+    if(item.promo_code){
+     const code=document.createElement("button");code.className="pass-promo-code";code.type="button";code.textContent="🎟 "+item.promo_code;
+     code.title="Нажми, чтобы скопировать промокод";
+     code.addEventListener("click",async()=>{
+      try{await navigator.clipboard.writeText(item.promo_code);message.textContent="Промокод "+item.promo_code+" скопирован.";}
+      catch(e){message.textContent="Твой промокод: "+item.promo_code;}
+     });
+     card.append(top,reward,code);
+    }
     const canClaim=unlocked&&(!isPremium||p.premium_unlocked)&&!item.claimed;
     status.textContent=item.claimed?"Получено":(item.pending?"Отправляем…":(!unlocked?"Нужно "+level+" ур.":(isPremium&&!p.premium_unlocked?"Нужен Premium":"Награда доступна")));
     const claim=document.createElement("button");claim.className="pass-claim-btn";
@@ -581,7 +591,8 @@ async function loadDigitalPass(){
       claim.disabled=false;claim.textContent="Повторить";
      }
     });
-    card.append(top,reward,status,claim);root.append(card);
+    if(!item.promo_code)card.append(top,reward);
+    card.append(status,claim);root.append(card);
    }
    const currentCard=root.querySelector(".is-current");
    if(currentCard&&containerId==="passFreeTrack")currentCard.scrollIntoView({block:"nearest",inline:"center",behavior:"smooth"});
