@@ -953,7 +953,25 @@ async def init_db():
                     time.monotonic() - index_started
                 )
 
-        await conn.execute("""\n            CREATE TABLE IF NOT EXISTS faq_items (\n                id BIGSERIAL PRIMARY KEY,\n                category TEXT NOT NULL,\n                question TEXT NOT NULL,\n                answer TEXT NOT NULL,\n                is_active BOOLEAN NOT NULL DEFAULT TRUE,\n                sort_order INTEGER NOT NULL DEFAULT 0,\n                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\n                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n            )\n        """)\n\n        # Миграции совместимости выполняются при каждом запуске.
+        await conn.execute("""\n            CREATE TABLE IF NOT EXISTS faq_items (\n                id BIGSERIAL PRIMARY KEY,\n                category TEXT NOT NULL,\n                question TEXT NOT NULL,\n                answer TEXT NOT NULL,\n                is_active BOOLEAN NOT NULL DEFAULT TRUE,\n                sort_order INTEGER NOT NULL DEFAULT 0,\n                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\n                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n            )\n        """)\n\n        faq_seeded = await conn.fetchval(
+            "SELECT setting_value FROM store_settings WHERE setting_key='faq_seeded'"
+        )
+        if faq_seeded != "true":
+            await conn.executemany("""
+                INSERT INTO faq_items(category, question, answer, sort_order)
+                VALUES($1, $2, $3, $4)
+            """, [
+                ("Заказы", "Как оформить заказ?", "Открой раздел «Товары», выбери количество Codex и нажми «Перейти к оплате». Затем выбери доступный способ оплаты и следуй инструкциям.", 10),
+                ("Оплата", "Как оплатить заказ банковским переводом?", "Создай заказ, переведи точную сумму по реквизитам, указанным в Mini App, и загрузи чек. Заказ будет обработан после проверки оплаты.", 20),
+                ("Баланс", "Как пополнить внутренний баланс?", "Открой личный кабинет, выбери пополнение баланса, укажи сумму, выполни перевод по реквизитам и отправь чек на проверку. Средства зачисляются после подтверждения.", 30),
+                ("Выдача", "Когда я получу Codex?", "После подтверждения оплаты токены выдаются автоматически, если нужное количество есть на складе. Если товара временно недостаточно, заказ останется в обработке до решения вопроса.", 40),
+                ("Поддержка", "Что делать, если возникла проблема с заказом?", "Открой раздел поддержки в Mini App и создай обращение. Укажи номер заказа и подробно опиши проблему. Не отправляй секретные данные и пароли.", 50)
+            ])
+            await conn.execute(
+                "INSERT INTO store_settings(setting_key, setting_value) VALUES('faq_seeded', 'true') ON CONFLICT(setting_key) DO UPDATE SET setting_value='true'"
+            )
+
+        # Миграции совместимости выполняются при каждом запуске.
         await conn.execute("""
             ALTER TABLE balance_transactions
             ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
