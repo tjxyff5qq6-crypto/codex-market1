@@ -1510,7 +1510,7 @@ function renderTopupPayment(result){
     try{
      const current=await api("/miniapp/balance/topup/status?transaction_id="+transactionId);
      if(current.status==="completed"){
-      root.replaceChildren();
+      closeTopupModal();root.replaceChildren();
       root.className="note success";
       root.textContent="✓ Пополнение №"+transactionId+" подтверждено. Зачислено "+money(current.credited_amount||current.amount)+" ₽ (бонус "+money(current.bonus_amount||0)+" ₽).";
       $("#profileBalance").textContent=money(current.balance);
@@ -1526,7 +1526,7 @@ function renderTopupPayment(result){
       return;
      }
      if(current.status==="rejected"){
-      root.replaceChildren();
+      closeTopupModal();root.replaceChildren();
       root.className="note error";
       root.textContent="Заявка №"+transactionId+" отклонена администратором. Если считаешь это ошибкой, обратись в поддержку.";
       $("#profileTopupAmounts").querySelectorAll("button").forEach(item=>item.disabled=false);
