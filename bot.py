@@ -5718,16 +5718,35 @@ async def health_check(request):
 
 async def on_startup(app):
     global BOT_USERNAME, PERFORMANCE_MONITOR_TASK
+    startup_started = time.monotonic()
+    logging.info("STARTUP: начало запуска приложения")
+
+    stage_started = time.monotonic()
     await init_db()
+    logging.info("STARTUP: init_db завершён за %.2f сек. (общее %.2f сек.)",
+                 time.monotonic() - stage_started,
+                 time.monotonic() - startup_started)
+
     PERFORMANCE_MONITOR_TASK = asyncio.create_task(monitor_event_loop())
+
+    stage_started = time.monotonic()
     me = await bot.get_me()
     BOT_USERNAME = me.username or ""
+    logging.info("STARTUP: bot.get_me завершён за %.2f сек. (общее %.2f сек.)",
+                 time.monotonic() - stage_started,
+                 time.monotonic() - startup_started)
 
+    stage_started = time.monotonic()
     await bot.set_webhook(
         f"{PUBLIC_URL}/telegram/{WEBHOOK_SECRET}",
         secret_token=WEBHOOK_SECRET,
         allowed_updates=dp.resolve_used_update_types()
     )
+    logging.info("STARTUP: bot.set_webhook завершён за %.2f сек. (общее %.2f сек.)",
+                 time.monotonic() - stage_started,
+                 time.monotonic() - startup_started)
+    logging.info("STARTUP: приложение готово за %.2f сек.",
+                 time.monotonic() - startup_started)
 
 
 async def on_shutdown(app):
