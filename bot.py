@@ -6503,6 +6503,10 @@ async def miniapp_admin_refund_action_api(request):
                     UPDATE refund_requests SET status='rejected',admin_id=$2,
                         admin_comment=$3,updated_at=NOW() WHERE id=$1
                 """, request_id, admin_id, comment)
+                await conn.execute("""
+                    INSERT INTO admin_audit_log(admin_id,action,details)
+                    VALUES($1,'refund_rejected',$2)
+                """, admin_id, f"refund_id={request_id}; order_id={rr['order_id']}; user_id={rr['user_id']}")
             elif action == "approve":
                 if rr["status"] != "pending":
                     return web.json_response({"ok": False, "error": "already_processed"}, status=409)
