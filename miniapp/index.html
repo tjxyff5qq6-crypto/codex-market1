@@ -471,6 +471,19 @@ input,textarea,select{accent-color:#78baf0}
 .pass-premium-buy strong{display:block;width:100%;font-size:clamp(11px,3.2vw,13px)!important;line-height:1.35!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}
 .pass-premium-buy .note{display:block;width:100%;font-size:11px!important;line-height:1.4!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important}
 .pass-premium-buy button{width:100%!important;max-width:100%!important;min-width:0!important;white-space:normal!important;overflow-wrap:anywhere!important;line-height:1.25!important;padding:10px 12px!important;margin:0!important}
+
+/* Account status card — winter aurora with premium VIP finish */
+.profile-vip-card{position:relative;isolation:isolate;overflow:hidden;box-sizing:border-box;min-width:0;margin:16px 0 5px;padding:15px;border:1px solid #385875;border-radius:16px;background:linear-gradient(145deg,#142d45 0%,#0c1d30 100%);box-shadow:inset 0 1px 0 #d9efff12,0 8px 22px #0003}
+.profile-vip-card:before{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(ellipse at 100% 0%,#77bde51c,transparent 58%);pointer-events:none}
+.profile-vip-eyebrow{font-size:10px;letter-spacing:1.25px;font-weight:900;color:#9fc8e8}
+.profile-vip-badge{font-size:19px;line-height:1.3;font-weight:950;margin:9px 0 7px;color:#e5f2fc;overflow-wrap:anywhere}
+.profile-vip-until{font-size:11px;line-height:1.45;color:#aebfd0}
+.profile-vip-details{width:100%;margin-top:12px;border:1px solid #456987!important;background:linear-gradient(105deg,#1b4668,#245d85)!important;color:#f2f8ff!important}
+.profile-vip-card.is-vip{border-color:#8bb8d8;background:linear-gradient(130deg,#193b59 0%,#102b45 48%,#17263c 100%);box-shadow:inset 0 1px 0 #f1f8ff2b,0 0 0 1px #83b9df20,0 9px 26px #0005}
+.profile-vip-card.is-vip:before{background:radial-gradient(ellipse at 90% 0%,#b9e4ff38,transparent 52%),radial-gradient(ellipse at 0% 100%,#5e9cc51c,transparent 55%)}
+.profile-vip-card.is-vip .profile-vip-eyebrow{color:#c4e5fb}
+.profile-vip-card.is-vip .profile-vip-badge{color:#f0f8ff;text-shadow:0 0 18px #9dd8ff55}
+.profile-vip-card.is-vip .profile-vip-details{border-color:#9bc8e8!important;background:linear-gradient(105deg,#24577d,#397da8)!important}
 </style>
 </head>
 <body>
@@ -697,11 +710,11 @@ input,textarea,select{accent-color:#78baf0}
  </div>
  <div class="note">Бонус к пополнению: Bronze x1.2 · Silver x1.3 · Gold x1.4 · Platinum x1.5. Временный VIP добавляет ещё +0.15 к множителю. VIP-аккаунт отдельного бонуса к пополнению не даёт.</div>
  <div id="profileTopupResult" class="note" aria-live="polite"></div>
-<div id="profileVipCard" style="margin:16px 0 5px;padding:14px;border:1px solid #6846a0;border-radius:15px;background:linear-gradient(120deg,#30204e,#1a1728)">
-<div class="eyebrow">СТАТУС АККАУНТА</div>
-<div id="profileVipBadge" style="font-size:19px;font-weight:900;margin:7px 0;color:#d7c5ff">◇ Обычный аккаунт</div>
-<div class="note" id="profileVipUntil">VIP-привилегии пока не активны.</div>
-<button class="secondary" id="profileVipDetails">Посмотреть бонусы и VIP</button>
+<div id="profileVipCard" class="profile-vip-card">
+<div class="profile-vip-eyebrow">❄️ СТАТУС АККАУНТА</div>
+<div id="profileVipBadge" class="profile-vip-badge">◇ Обычный аккаунт</div>
+<div class="note profile-vip-until" id="profileVipUntil">VIP-привилегии пока не активны.</div>
+<button class="secondary profile-vip-details" id="profileVipDetails">Посмотреть бонусы и VIP</button>
 </div>
 <button class="cta" id="profileOrders">Мои заказы</button>
 </div>
@@ -1052,11 +1065,10 @@ async function loadDataInternal(){
     $("#profileBalance").textContent=money(balance);
      const vipActive=Boolean(data.vip_until)&&new Date(data.vip_until).getTime()>Date.now();
      $("#profileVipBadge").textContent=vipActive?"👑 VIP-АККАУНТ":"◇ Обычный аккаунт";
-     $("#profileVipBadge").style.color=vipActive?"#f0d28a":"#d7c5ff";
      $("#profileVipUntil").textContent=vipActive
        ?"VIP действует до "+new Date(data.vip_until).toLocaleString("ru-RU")+". Приоритетная поддержка включена."
        :"VIP не активен. Купить VIP-аккаунт на 7 дней можно в магазине за 350 ₽.";
-     $("#profileVipCard").style.borderColor=vipActive?"#b58a43":"#6846a0";
+     $("#profileVipCard").classList.toggle("is-vip",vipActive);
     if(data.loyalty){
       const loyalty=data.loyalty;
       $("#vipTier").textContent=({Bronze:"🥉 Bronze",Silver:"🥈 Silver",Gold:"🥇 Gold",Platinum:"💎 Platinum"})[loyalty.tier]||loyalty.tier;
@@ -1412,9 +1424,7 @@ function renderTopupPayment(result){
  const recipientValue=addDetail("👤 ПОЛУЧАТЕЛЬ",result.recipient_name||"Не указано");
  const copy=document.createElement("button");copy.className="secondary topup-copy-button";copy.textContent="Скопировать номер карты";copy.style.margin="0";
  copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(result.card_number||"");copy.textContent="✓ Номер скопирован";}catch(e){copy.textContent="Не удалось скопировать";}});
- const copyRecipient=document.createElement("button");copyRecipient.className="secondary topup-copy-button";copyRecipient.textContent="Скопировать ФИО";copyRecipient.style.margin="0";
- copyRecipient.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(result.recipient_name||"");copyRecipient.textContent="✓ Получатель скопирован";}catch(e){copyRecipient.textContent="Не удалось скопировать";}});
- const copyRow=document.createElement("div");copyRow.className="topup-copy-row";copyRow.append(copy,copyRecipient);bank.append(copyRow);
+ const copyRow=document.createElement("div");copyRow.className="topup-copy-row";copyRow.append(copy);bank.append(copyRow);
  const amount=document.createElement("div");amount.className="topup-bank-amount";amount.textContent="К переводу: "+money(result.amount)+" ₽";bank.append(amount);root.append(bank);
  const hint=document.createElement("p");hint.className="muted";hint.style.margin="10px 0 6px";hint.textContent="После перевода прикрепи чек (JPG, PNG, WEBP или PDF, до 5 МБ). Зачисление произойдёт только после проверки администратором.";
  root.append(hint);
