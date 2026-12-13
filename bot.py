@@ -5888,6 +5888,16 @@ async def miniapp_admin_customer_manage_api(request):
         async with pool.acquire() as conn:
             async with conn.transaction():
                 if balance_delta:
+                    await conn.execute("""
+                        INSERT INTO user_balances(user_id, balance)
+                        VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
+                    """, target_id)
+                    current_balance = await conn.fetchval(
+                        "SELECT balance FROM user_balances WHERE user_id=$1 FOR UPDATE",
+                        target_id
+                    )
+                    if int(current_balance or 0) + balance_delta < 0:
+                        return web.json_response({"ok": False, "error": "insufficient_balance"}, status=400)
                     inserted = await conn.fetchval("""
                         INSERT INTO admin_balance_adjustments
                             (operation_key, admin_id, target_user_id, amount, description)
@@ -5898,18 +5908,12 @@ async def miniapp_admin_customer_manage_api(request):
                          "Корректировка баланса администратором")
                     if not inserted:
                         return web.json_response({"ok": False, "error": "duplicate_operation"}, status=409)
-                    await conn.execute("""
-                        INSERT INTO user_balances(user_id, balance)
-                        VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
-                    """, target_id)
                     new_balance = await conn.fetchval("""
                         UPDATE user_balances
                         SET balance=balance+$2, updated_at=NOW()
-                        WHERE user_id=$1 AND balance+$2 >= 0
+                        WHERE user_id=$1
                         RETURNING balance
                     """, target_id, balance_delta)
-                    if new_balance is None:
-                        return web.json_response({"ok": False, "error": "insufficient_balance"}, status=400)
                     await conn.execute("""
                         INSERT INTO balance_transactions
                             (user_id, amount, transaction_type, status, description, completed_at)
