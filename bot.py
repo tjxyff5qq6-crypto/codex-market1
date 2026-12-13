@@ -5824,6 +5824,92 @@ async def miniapp_admin_users_manage_api(request):
     return web.json_response({"ok": True, "action": action, "user_id": target_id})
 
 
+
+
+async def miniapp_admin_topups_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id, user_id, amount, status, description, created_at, completed_at
+            FROM balance_transactions
+            WHERE transaction_type='deposit'
+            ORDER BY id DESC
+            LIMIT 100
+        """)
+    return web.json_response({"ok": True, "topups": [
+        {"id": int(r["id"]), "user_id": int(r["user_id"]),
+         "amount": int(r["amount"]), "status": r["status"],
+         "description": r["description"] or "",
+         "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+         "completed_at": r["completed_at"].isoformat() if r["completed_at"] else None}
+        for r in rows
+    ]})
+
+
+async def miniapp_admin_topup_action_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    try:
+        transaction_id = int(data.get("transaction_id", 0))
+    except (TypeError, ValueError):
+        transaction_id = 0
+    action = data.get("action")
+    if transaction_id <= 0 or action not in ("approve", "reject"):
+        return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if action == "approve":
+                tx = await conn.fetchrow("""
+                    UPDATE balance_transactions
+                    SET status='completed', completed_at=NOW()
+                    WHERE id=$1 AND transaction_type='deposit' AND status='pending'
+                    RETURNING user_id, amount
+                """, transaction_id)
+                if tx:
+                    await conn.execute("""
+                        INSERT INTO user_balances(user_id) VALUES($1)
+                        ON CONFLICT(user_id) DO NOTHING
+                    """, tx["user_id"])
+                    new_balance = await conn.fetchval("""
+                        UPDATE user_balances SET balance=balance+$2, updated_at=NOW()
+                        WHERE user_id=$1 RETURNING balance
+                    """, tx["user_id"], tx["amount"])
+            else:
+                tx = await conn.fetchrow("""
+                    UPDATE balance_transactions SET status='rejected'
+                    WHERE id=$1 AND transaction_type='deposit' AND status='pending'
+                    RETURNING user_id, amount
+                """, transaction_id)
+                new_balance = None
+            if not tx:
+                return web.json_response({"ok": False, "error": "already_processed_or_not_found"}, status=409)
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1,$2,$3)",
+                admin_id, "topup_" + action, f"transaction_id={transaction_id}; user_id={tx['user_id']}; amount={tx['amount']}"
+            )
+    try:
+        if action == "approve":
+            await bot.send_message(tx["user_id"], f"✅ Заявка №{transaction_id} одобрена. Зачислено {tx['amount']} ₽. Новый баланс: {new_balance} ₽.")
+        else:
+            await bot.send_message(tx["user_id"], f"❌ Заявка №{transaction_id} на {tx['amount']} ₽ отклонена.")
+    except Exception:
+        logging.exception("Could not notify user about top-up moderation")
+    return web.json_response({"ok": True, "action": action, "transaction_id": transaction_id})
+
+
 async def miniapp_admin_reviews_api(request):
     admin_id=validate_telegram_init_data(request.query.get("initData",""))
     if admin_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
@@ -6056,6 +6142,8 @@ app.router.add_get("/miniapp/admin/users", miniapp_admin_users_api)
 app.router.add_get("/miniapp/admin/customers", miniapp_admin_customers_api)
 app.router.add_post("/miniapp/admin/customers/manage", miniapp_admin_customer_manage_api)
 app.router.add_post("/miniapp/admin/users/manage", miniapp_admin_users_manage_api)
+app.router.add_get("/miniapp/admin/topups", miniapp_admin_topups_api)
+app.router.add_post("/miniapp/admin/topups/action", miniapp_admin_topup_action_api)
 app.router.add_get("/miniapp/admin/reviews", miniapp_admin_reviews_api)
 app.router.add_post("/miniapp/admin/reviews/moderate", miniapp_admin_review_moderate_api)
 app.router.add_post("/miniapp/notifications/read", miniapp_notifications_read_api)
