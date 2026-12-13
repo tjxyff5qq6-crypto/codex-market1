@@ -68,7 +68,7 @@ async def fulfill_paid_order(order_id: int):
     async with pool.acquire() as conn:
         async with conn.transaction():
             order = await conn.fetchrow(
-                "SELECT id, user_id, product_key, product_name, quantity, paid_at, status "
+                "SELECT id, user_id, product_key, product_name, quantity, total_amount, paid_at, status "
                 "FROM store_orders WHERE id=$1 FOR UPDATE", order_id
             )
             if not order or not order['paid_at'] or order['product_key'] != 'codex':
@@ -137,13 +137,15 @@ async def fulfill_paid_order(order_id: int):
                     order_id
                 )
                 await conn.execute(
-                    "UPDATE store_orders SET status='ready', delivery_note='Автоматическая выдача выполнена', updated_at=NOW() WHERE id=$1",
+                    "UPDATE store_orders SET status='done', delivery_note='Автоматическая выдача выполнена', updated_at=NOW() WHERE id=$1",
                     order_id
                 )
                 await conn.execute(
-                    "INSERT INTO store_order_status_history (order_id, status) VALUES ($1, 'ready')",
+                    "INSERT INTO store_order_status_history (order_id, status) VALUES ($1, 'done')",
                     order_id
                 )
+                await reward_referrer(conn, user_id, order_id)
+                await award_loyalty_for_order(conn, user_id, order_id, int(order['total_amount'] or 0))
                 await conn.execute(
                     "INSERT INTO user_notifications (user_id, title, body) VALUES ($1, $2, $3)",
                     user_id, '✅ Токены выданы', f'Токены по заказу №{order_id} отправлены в Telegram.'
