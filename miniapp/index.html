@@ -224,6 +224,11 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
   <button class="secondary" data-topup-amount="1000" style="flex:1 1 28%;margin:0">1 000 ₽</button>
   <button class="secondary" data-topup-amount="2000" style="flex:1 1 28%;margin:0">2 000 ₽</button>
  </div>
+ <div style="display:flex;gap:8px;align-items:stretch;margin:10px 0">
+  <input id="customTopupAmount" type="number" min="100" max="1000000" step="1" inputmode="numeric" placeholder="Своя сумма (100–1 000 000 ₽)" style="flex:1;min-width:0;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text)">
+  <button class="cta" id="customTopupButton" style="margin:0;white-space:nowrap">Пополнить</button>
+ </div>
+ <div class="note">Бонус зависит от уровня: Bronze x1.2 · Silver x1.6 · Gold x1.7 · Platinum x2. Временный VIP удваивает множитель уровня.</div>
  <div id="profileTopupResult" class="note" aria-live="polite"></div>
 <div id="profileVipCard" style="margin:16px 0 5px;padding:14px;border:1px solid #6846a0;border-radius:15px;background:linear-gradient(120deg,#30204e,#1a1728)">
 <div class="eyebrow">СТАТУС АККАУНТА</div>
@@ -702,8 +707,11 @@ $("#refreshOrders").addEventListener("click",loadData);
 function renderTopupPayment(result){
  const root=$("#profileTopupResult");root.replaceChildren();root.className="note success";
  const intro=document.createElement("div");
- intro.textContent="Заявка №"+result.transaction_id+" · "+money(result.amount)+" ₽. Переведи точную сумму по реквизитам:";
+ intro.textContent="Заявка №"+result.transaction_id+" · переведи "+money(result.amount)+" ₽:";
  root.append(intro);
+ const bonus=document.createElement("div");bonus.style.marginTop="7px";bonus.style.fontWeight="800";
+ bonus.textContent="🎁 Бонус x"+Number(result.multiplier||1)+" : +"+money(result.bonus_amount||0)+" ₽ · на баланс поступит "+money(result.credited_amount||result.amount)+" ₽.";
+ root.append(bonus);
  const bank=document.createElement("div");bank.style.marginTop="10px";bank.style.padding="12px";bank.style.border="1px solid var(--line)";bank.style.borderRadius="12px";
  const bankName=document.createElement("div");bankName.style.fontWeight="800";bankName.textContent=result.bank||"Альфа-Банк";
  const card=document.createElement("div");card.style.fontSize="18px";card.style.fontWeight="900";card.style.letterSpacing="1px";card.style.margin="8px 0";card.textContent=result.card_number||"Реквизиты не настроены";
@@ -732,7 +740,7 @@ function renderTopupPayment(result){
      if(current.status==="completed"){
       root.replaceChildren();
       root.className="note success";
-      root.textContent="✓ Пополнение №"+transactionId+" подтверждено. Зачислено "+money(current.amount)+" ₽.";
+      root.textContent="✓ Пополнение №"+transactionId+" подтверждено. Зачислено "+money(current.credited_amount||current.amount)+" ₽ (бонус "+money(current.bonus_amount||0)+" ₽).";
       $("#profileBalance").textContent=money(current.balance);
       $("#profileTopupAmounts").querySelectorAll("button").forEach(item=>item.disabled=false);
       await loadData(true);
@@ -755,19 +763,24 @@ function renderTopupPayment(result){
  });
  root.append(file,upload,status);
 }
-$("#profileTopupAmounts").addEventListener("click",async(event)=>{
- const button=event.target.closest("[data-topup-amount]");
- if(!button||button.disabled)return;
- const amount=Number(button.dataset.topupAmount),root=$("#profileTopupResult");
- const buttons=[...$("#profileTopupAmounts").querySelectorAll("button")];
- buttons.forEach(item=>item.disabled=true);root.textContent="Готовим реквизиты…";root.className="note";
+async function createBalanceTopup(amount){
+ const root=$("#profileTopupResult");
+ if(!Number.isInteger(amount)||amount<100||amount>1000000){root.textContent="Укажи целую сумму от 100 до 1 000 000 ₽.";root.className="note error";return;}
+ const buttons=[...$("#profileTopupAmounts").querySelectorAll("button"),$("#customTopupButton")];
+ buttons.forEach(item=>{if(item)item.disabled=true;});root.textContent="Готовим реквизиты…";root.className="note";
  try{
   const result=await api("/miniapp/balance/topup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,amount})});
   renderTopupPayment(result);
  }catch(e){
-  root.textContent=e.message==="topup_card_not_configured"?"Пополнение временно недоступно: администратор ещё не настроил реквизиты в Render.":"Не удалось создать заявку: "+e.message;root.className="note error";
- }finally{buttons.forEach(item=>item.disabled=false);}
+  root.textContent=e.message==="topup_card_not_configured"?"Пополнение временно недоступно: администратор ещё не настроил реквизиты в Render.":e.message==="invalid_amount"?"Сумма должна быть от 100 до 1 000 000 ₽.":"Не удалось создать заявку: "+e.message;root.className="note error";
+ }finally{buttons.forEach(item=>{if(item)item.disabled=false;});}
+}
+$("#profileTopupAmounts").addEventListener("click",async(event)=>{
+ const button=event.target.closest("[data-topup-amount]");
+ if(!button||button.disabled)return;
+ await createBalanceTopup(Number(button.dataset.topupAmount));
 });
+$("#customTopupButton").addEventListener("click",()=>createBalanceTopup(Number($("#customTopupAmount").value)));
 $("#profileOrders").addEventListener("click",()=>show("orders"));
 $("#profileVipDetails").addEventListener("click",()=>show("perks"));
 $("#readAllNotifications").addEventListener("click",async()=>{
@@ -1040,7 +1053,7 @@ async function loadAdminTopups(force=false){
    const status=document.createElement("span");status.className="status "+(tx.status==="pending"?"status-new":tx.status==="completed"?"status-done":"status-cancelled");
    status.textContent=tx.status==="pending"?"Ожидает":tx.status==="completed"?"Зачислена":tx.status==="rejected"?"Отклонена":tx.status;
    head.append(title,status);
-   const meta=document.createElement("div");meta.className="order-meta";meta.textContent=tx.amount.toLocaleString("ru-RU")+" ₽ · Пользователь ID "+tx.user_id;
+   const meta=document.createElement("div");meta.className="order-meta";meta.textContent=tx.amount.toLocaleString("ru-RU")+" ₽ перевод · +"+Number(tx.bonus_amount||0).toLocaleString("ru-RU")+" ₽ бонус · "+Number(tx.credited_amount||tx.amount).toLocaleString("ru-RU")+" ₽ к зачислению · ID "+tx.user_id;
    const date=document.createElement("div");date.className="muted";date.style.marginTop="6px";date.textContent=tx.created_at?new Date(tx.created_at).toLocaleString("ru-RU"):"";
    card.append(head,meta,date);
    const receipt=document.createElement("div");receipt.className="muted";receipt.style.marginTop="5px";receipt.textContent=tx.receipt_submitted_at?"🧾 Чек получен":"🕓 Чек не загружен";card.append(receipt);
@@ -1049,7 +1062,7 @@ async function loadAdminTopups(force=false){
     const actions=document.createElement("div");actions.style.display="flex";actions.style.gap="7px";actions.style.marginTop="10px";
     const approve=document.createElement("button");approve.className="cta";approve.textContent=tx.description==="Пополнение баланса из Mini App"&&!tx.receipt_submitted_at?"Ожидается чек":"✓ Подтвердить";approve.style.flex="1";approve.disabled=tx.description==="Пополнение баланса из Mini App"&&!tx.receipt_submitted_at;
     const reject=document.createElement("button");reject.className="secondary";reject.textContent="Отклонить";reject.style.flex="1";
-    const act=async(action,btn)=>{if(!confirm((action==="approve"?"Зачислить":"Отклонить")+" "+tx.amount+" ₽ по заявке №"+tx.id+"?"))return;approve.disabled=true;reject.disabled=true;btn.textContent="Обрабатываем…";try{await api("/miniapp/admin/topups/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,transaction_id:tx.id,action})});adminTopupsLoaded=false;await loadAdminTopups(true);}catch(e){approve.disabled=false;reject.disabled=false;btn.textContent=action==="approve"?"✓ Подтвердить":"Отклонить";alert("Не удалось обработать заявку: "+e.message);}};
+    const act=async(action,btn)=>{if(!confirm((action==="approve"?"Зачислить":"Отклонить")+" заявку №"+tx.id+"? Перевод: "+tx.amount+" ₽; бонус: "+Number(tx.bonus_amount||0)+" ₽; к зачислению: "+Number(tx.credited_amount||tx.amount)+" ₽."))return;approve.disabled=true;reject.disabled=true;btn.textContent="Обрабатываем…";try{await api("/miniapp/admin/topups/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,transaction_id:tx.id,action})});adminTopupsLoaded=false;await loadAdminTopups(true);}catch(e){approve.disabled=false;reject.disabled=false;btn.textContent=action==="approve"?"✓ Подтвердить":"Отклонить";alert("Не удалось обработать заявку: "+e.message);}};
     approve.addEventListener("click",()=>act("approve",approve));reject.addEventListener("click",()=>act("reject",reject));actions.append(approve,reject);card.append(actions);
    }
    root.append(card);
