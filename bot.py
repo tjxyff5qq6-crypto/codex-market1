@@ -4261,21 +4261,73 @@ async def miniapp_data_api(request):
         logging.exception("Could not cache Mini App Telegram profile")
 
     async with pool.acquire() as conn:
-        price_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='codex_price'")
-        sales_value = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled'")
-        stock_value = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key='codex'")
-        await conn.execute("INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", user_id)
-        vip_until = await conn.fetchval("SELECT vip_until FROM user_profiles WHERE user_id=$1", user_id)
-        await conn.execute("INSERT INTO loyalty_accounts(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user_id)
-        loyalty_row = await conn.fetchrow("SELECT points, lifetime_earned FROM loyalty_accounts WHERE user_id=$1", user_id)
+        # Создаём профильные записи до чтения агрегированных данных.
+        await conn.execute(
+            "INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+            user_id
+        )
+        await conn.execute(
+            "INSERT INTO loyalty_accounts(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING",
+            user_id
+        )
+        await conn.execute(
+            "INSERT INTO user_balances (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+            user_id
+        )
+
+        # Один round-trip вместо множества последовательных fetchval-запросов.
+        stats = await conn.fetchrow("""
+            SELECT
+                (SELECT setting_value FROM store_settings WHERE setting_key='codex_price') AS price_value,
+                (SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled') AS sales_value,
+                (SELECT stock FROM product_inventory WHERE product_key='codex') AS stock_value,
+                (SELECT vip_until FROM user_profiles WHERE user_id=$1) AS vip_until,
+                (SELECT points FROM loyalty_accounts WHERE user_id=$1) AS loyalty_points,
+                (SELECT lifetime_earned FROM loyalty_accounts WHERE user_id=$1) AS loyalty_lifetime,
+                (SELECT COALESCE(SUM(total_amount), 0) FROM store_orders
+                 WHERE user_id=$1 AND paid_at IS NOT NULL) AS paid_total,
+                (SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1) AS referral_count,
+                (SELECT COUNT(*) FROM user_profiles
+                 WHERE referred_by=$1 AND referral_rewarded=TRUE) AS referral_rewarded_count,
+                (SELECT EXISTS(
+                    SELECT 1 FROM case_openings
+                    WHERE user_id=$1 AND case_type='daily'
+                      AND opened_day=(NOW() AT TIME ZONE 'UTC')::date
+                )) AS daily_case_used,
+                (SELECT COUNT(*) FROM codex_tokens WHERE status='available') AS case_stock,
+                (SELECT setting_value FROM store_settings
+                 WHERE setting_key='paid_case_enabled') AS paid_case_enabled,
+                (SELECT balance FROM user_balances WHERE user_id=$1) AS balance,
+                (SELECT EXISTS(
+                    SELECT 1 FROM premium_case_claims WHERE user_id=$1
+                )) AS premium_claimed
+        """, user_id)
+
+        price_value = stats["price_value"]
+        sales_value = stats["sales_value"]
+        stock_value = stats["stock_value"]
+        vip_until = stats["vip_until"]
+        loyalty_row = {
+            "points": stats["loyalty_points"],
+            "lifetime_earned": stats["loyalty_lifetime"]
+        }
+        paid_total = stats["paid_total"]
+        referral_count = stats["referral_count"]
+        referral_rewarded_count = stats["referral_rewarded_count"]
+        daily_case_used = stats["daily_case_used"]
+        case_stock = stats["case_stock"]
+        paid_case_enabled = stats["paid_case_enabled"]
+        balance = stats["balance"]
+        premium_claimed = stats["premium_claimed"]
+
         achievement_rows = await conn.fetch("""
             SELECT achievement_key, reward_points, unlocked_at
             FROM user_achievements WHERE user_id=$1 ORDER BY unlocked_at DESC
         """, user_id)
-        paid_total = await conn.fetchval("SELECT COALESCE(SUM(total_amount), 0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL", user_id)
-        referral_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1", user_id)
-        referral_rewarded_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1 AND referral_rewarded=TRUE", user_id)
-        notification_rows = await conn.fetch("SELECT id, title, body, is_read, created_at FROM user_notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 50", user_id)
+        notification_rows = await conn.fetch("""
+            SELECT id, title, body, is_read, created_at
+            FROM user_notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 50
+        """, user_id)
         offer_rows = await conn.fetch("""
             SELECT o.id, o.badge, o.title, o.description, o.promo_code,
                    p.discount_percent, p.expires_at
@@ -4298,23 +4350,10 @@ async def miniapp_data_api(request):
             SELECT case_type, reward_label, reward_amount, order_id, created_at
             FROM case_openings WHERE user_id=$1 ORDER BY id DESC LIMIT 20
         """, user_id)
-        daily_case_used = await conn.fetchval("""
-            SELECT EXISTS(SELECT 1 FROM case_openings
-                WHERE user_id=$1 AND case_type='daily'
-                  AND opened_day=(NOW() AT TIME ZONE 'UTC')::date)
+        support_rows = await conn.fetch("""
+            SELECT id, message, status, priority
+            FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5
         """, user_id)
-        case_stock = await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
-        paid_case_enabled = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='paid_case_enabled'")
-        support_rows = await conn.fetch("SELECT id, message, status, priority FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5", user_id)
-        await conn.execute("""
-            INSERT INTO user_balances (user_id)
-            VALUES ($1)
-            ON CONFLICT (user_id) DO NOTHING
-        """, user_id)
-        balance = await conn.fetchval(
-            "SELECT balance FROM user_balances WHERE user_id = $1",
-            user_id
-        )
         rows = await conn.fetch("""
             SELECT id, product_name, quantity, total_amount, subtotal_amount,
                    discount_amount, promo_code, status, payment_method,
@@ -4325,11 +4364,6 @@ async def miniapp_data_api(request):
             ORDER BY id DESC
             LIMIT 30
         """, user_id)
-
-        premium_claimed = await conn.fetchval(
-            "SELECT EXISTS(SELECT 1 FROM premium_case_claims WHERE user_id=$1)",
-            user_id
-        )
 
     orders = [{
         "id": row["id"],
