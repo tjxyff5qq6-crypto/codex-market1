@@ -6199,6 +6199,73 @@ async def miniapp_support_chat_api(request):
     })
 
 
+async def miniapp_order_cancel_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    try:
+        order_id = int(data.get("order_id", 0))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_order_id"}, status=400)
+    if order_id <= 0:
+        return web.json_response({"ok": False, "error": "invalid_order_id"}, status=400)
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            order = await conn.fetchrow("""
+                SELECT id, product_key, quantity, promo_code, status, payment_method,
+                       paid_at, receipt_file_id, receipt_submitted_at
+                FROM store_orders
+                WHERE id=$1 AND user_id=$2
+                FOR UPDATE
+            """, order_id, user_id)
+            if not order:
+                return web.json_response({"ok": False, "error": "order_not_found"}, status=404)
+            if order["status"] == "cancelled":
+                return web.json_response({"ok": True, "order_id": order_id, "already_cancelled": True})
+            if (order["payment_method"] != "bank" or order["status"] != "new"
+                    or order["paid_at"] is not None or order["receipt_file_id"] is not None
+                    or order["receipt_submitted_at"] is not None):
+                return web.json_response({"ok": False, "error": "order_cannot_be_cancelled"}, status=409)
+
+            await conn.execute("""
+                UPDATE store_orders
+                SET status='cancelled', updated_at=NOW()
+                WHERE id=$1
+            """, order_id)
+            await conn.execute("""
+                INSERT INTO store_order_status_history(order_id, status)
+                VALUES($1, 'cancelled')
+            """, order_id)
+
+            if order["product_key"] == "codex":
+                await conn.execute("""
+                    UPDATE product_inventory
+                    SET stock=stock+$2, updated_at=NOW()
+                    WHERE product_key=$1
+                """, order["product_key"], int(order["quantity"] or 0))
+
+            if order["promo_code"]:
+                await conn.execute("""
+                    DELETE FROM promo_redemptions
+                    WHERE order_id=$1 AND user_id=$2
+                """, order_id, user_id)
+                await conn.execute("""
+                    UPDATE promo_codes
+                    SET uses_count=GREATEST(uses_count-1, 0)
+                    WHERE code=$1
+                """, order["promo_code"])
+
+    return web.json_response({"ok": True, "order_id": order_id})
+
+
 async def miniapp_receipt_api(request):
     try:
         data = await request.json()
@@ -7748,6 +7815,7 @@ app.router.add_post("/miniapp/admin/offers", miniapp_admin_offer_create_api)
 app.router.add_post("/miniapp/admin/offers/toggle", miniapp_admin_offer_toggle_api)
 app.router.add_post("/miniapp/promo", miniapp_promo_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
+app.router.add_post("/miniapp/order/cancel", miniapp_order_cancel_api)
 app.router.add_post("/miniapp/digital-product/order", miniapp_digital_product_order_api)
 app.router.add_post("/miniapp/vip/order", miniapp_vip_order_api)
 app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
