@@ -39,6 +39,7 @@ PUBLIC_URL = os.environ["PUBLIC_URL"].rstrip("/")
 PORT = int(os.getenv("PORT", "10000"))
 TOPUP_CARD_NUMBER = os.getenv("TOPUP_CARD_NUMBER", "").strip()
 TOPUP_RECIPIENT_NAME = os.getenv("TOPUP_RECIPIENT_NAME", "").strip()
+TOPUP_BANK_NAME = os.getenv("TOPUP_BANK_NAME", "Альфа-Банк").strip() or "Альфа-Банк"
 DB_POOL_MIN_SIZE = int(os.getenv("DB_POOL_MIN_SIZE", "1"))
 DB_POOL_MAX_SIZE = int(os.getenv("DB_POOL_MAX_SIZE", "10"))
 DB_COMMAND_TIMEOUT = float(os.getenv("DB_COMMAND_TIMEOUT", "30"))
@@ -5972,7 +5973,8 @@ async def miniapp_balance_topup_api(request):
                         "amount": int(pending["amount"]), "bonus_amount": int(pending["bonus_amount"] or 0),
                         "credited_amount": int(pending["credited_amount"] or pending["amount"]),
                         "multiplier": float(pending["bonus_multiplier"] or 1),
-                        "bank": "Альфа-Банк", "card_number": TOPUP_CARD_NUMBER
+                        "bank": TOPUP_BANK_NAME, "card_number": TOPUP_CARD_NUMBER,
+                        "recipient_name": TOPUP_RECIPIENT_NAME
                     })
                 lifetime_spent = int(await conn.fetchval("""
                     SELECT COALESCE(SUM(total_amount),0) FROM store_orders
@@ -6013,7 +6015,8 @@ async def miniapp_balance_topup_api(request):
         "ok": True, "pending": False, "transaction_id": int(transaction_id),
         "amount": amount, "bonus_amount": bonus_amount, "credited_amount": credited_amount,
         "multiplier": multiplier, "tier": tier_name, "vip": vip_active,
-        "bank": "Альфа-Банк", "card_number": TOPUP_CARD_NUMBER
+        "bank": TOPUP_BANK_NAME, "card_number": TOPUP_CARD_NUMBER,
+        "recipient_name": TOPUP_RECIPIENT_NAME
     })
 
 async def miniapp_balance_topup_status_api(request):
