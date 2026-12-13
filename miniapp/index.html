@@ -2223,12 +2223,21 @@ $("#prAddChatButton").addEventListener("click",async()=>{
  const chat_ref=$("#prChatReference").value.trim();
  if(!chat_ref){out.textContent="Укажи ссылку, @username или chat_id.";out.className="note error";return;}
  if(!$("#prChatPermission").checked){out.textContent="Подтверди разрешение администратора площадки.";out.className="note error";return;}
- btn.disabled=true;out.textContent="Проверяем, что бот добавлен администратором…";out.className="note";
+ btn.disabled=true;out.textContent="Проверяем, что бот добавлен в группу и может отправлять сообщения…";out.className="note";
  try{
   const result=await api("/miniapp/admin/pr/chats/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"add",chat_ref,permission_confirmed:true})});
   out.textContent="✓ Подключена площадка: "+result.title+". Она будет получать следующие кампании, пока активна.";
   out.className="note success";$("#prChatReference").value="";$("#prChatPermission").checked=false;await loadAdminPrChats();
- }catch(e){out.textContent="Не удалось подключить площадку: "+e.message;out.className="note error";}
+ }catch(e){
+   const errors={
+    bot_must_be_channel_admin:"Для канала добавь бота администратором.",
+    channel_post_permission_required:"У бота нет права публиковать сообщения в канале.",
+    bot_must_be_added_to_group:"Сначала добавь бота в эту группу.",
+    bot_cannot_send_messages:"В группе боту запрещено отправлять сообщения.",
+    chat_check_failed:"Не удалось проверить чат. Убедись, что он публичный и бот уже добавлен. Подробности: "+e.message
+   };
+   out.textContent="Не удалось подключить площадку: "+(errors[e.message]||e.message);out.className="note error";
+  }
  finally{btn.disabled=false;}
 });
 $("#prPublishNowButton").addEventListener("click",async()=>{
