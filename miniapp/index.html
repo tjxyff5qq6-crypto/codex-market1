@@ -746,6 +746,9 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
 <button class="order-filter" data-order-filter="Готов">Готовы <span id="orderCountReady">0</span></button>
 <button class="order-filter" data-order-filter="Выполнен">Завершены <span id="orderCountDone">0</span></button>
 <button class="order-filter" data-order-filter="Отменён">Отменены <span id="orderCountCancelled">0</span></button>
+<button class="order-filter" data-order-filter="Ожидает оплаты">Пополнения ожидают <span id="orderCountTopupPending">0</span></button>
+<button class="order-filter" data-order-filter="Зачислено">Зачислены <span id="orderCountTopupCompleted">0</span></button>
+<button class="order-filter" data-order-filter="Отклонено">Отклонены <span id="orderCountTopupRejected">0</span></button>
 </div>
 <div class="card"><div id="ordersList"><div class="empty">Загружаем заказы…</div></div><button class="secondary" id="refreshOrders">↻ Обновить заказы</button></div>
 </section>
@@ -1034,10 +1037,10 @@ passTasksToggle?.addEventListener("click",()=>{
  passTasksToggle.textContent=opening?"📋 Скрыть задания":"📋 Открыть задания";
 });
 let cachedOrders=[],activeOrderFilter="all";
-const orderStatusClass={"Новый":"status-new","Оплачен":"status-paid","В обработке":"status-processing","Готов":"status-ready","Выполнен":"status-done","Отменён":"status-cancelled"};
+const orderStatusClass={"Новый":"status-new","Оплачен":"status-paid","В обработке":"status-processing","Готов":"status-ready","Выполнен":"status-done","Отменён":"status-cancelled","Ожидает оплаты":"status-new","Зачислено":"status-done","Отклонено":"status-cancelled"};
 function renderOrders(){
  const list=$("#ordersList");list.replaceChildren();
- const counts={"Новый":0,"Оплачен":0,"В обработке":0,"Готов":0,"Выполнен":0,"Отменён":0};
+ const counts={"Новый":0,"Оплачен":0,"В обработке":0,"Готов":0,"Выполнен":0,"Отменён":0,"Ожидает оплаты":0,"Зачислено":0,"Отклонено":0};
  cachedOrders.forEach(o=>{if(Object.prototype.hasOwnProperty.call(counts,o.status))counts[o.status]++;});
  $("#orderCountAll").textContent=cachedOrders.length;
  $("#orderCountNew").textContent=counts["Новый"];
@@ -1046,16 +1049,21 @@ function renderOrders(){
  $("#orderCountReady").textContent=counts["Готов"];
  $("#orderCountDone").textContent=counts["Выполнен"];
  $("#orderCountCancelled").textContent=counts["Отменён"];
+ $("#orderCountTopupPending").textContent=counts["Ожидает оплаты"];
+ $("#orderCountTopupCompleted").textContent=counts["Зачислено"];
+ $("#orderCountTopupRejected").textContent=counts["Отклонено"];
  const visible=activeOrderFilter==="all"?cachedOrders:cachedOrders.filter(o=>o.status===activeOrderFilter);
  if(!visible.length){const empty=document.createElement("div");empty.className="empty";empty.textContent=cachedOrders.length?"В этой категории заказов пока нет.":"Заказов пока нет";list.append(empty);return;}
  visible.forEach(order=>{
   const el=document.createElement("div");el.className="order";
   const head=document.createElement("div");head.className="order-head";
-  const id=document.createElement("span");id.textContent="Заказ №"+order.id;
+  const id=document.createElement("span");id.textContent=(order.entry_type==="topup"?"Пополнение №":"Заказ №")+order.id;
   const status=document.createElement("span");status.className="status "+(orderStatusClass[order.status]||"");status.textContent=order.status;
   head.append(id,status);el.append(head);
   const meta=document.createElement("div");meta.className="order-meta";
-  meta.textContent=order.product+" · "+order.quantity+" шт. · "+money(order.total)+" · "+(order.payment_method==="bank"?"Банковский перевод":"Баланс")+(order.promo_code?" · промокод "+order.promo_code:"");
+  meta.textContent=order.entry_type==="topup"
+   ? "💰 "+money(order.total)+" · Пополнение баланса"+(order.description?" · "+order.description:"")
+   : order.product+" · "+order.quantity+" шт. · "+money(order.total)+" · "+(order.payment_method==="bank"?"Банковский перевод":"Баланс")+(order.promo_code?" · промокод "+order.promo_code:"");
   el.append(meta);
   if(order.created_at){const date=document.createElement("div");date.className="order-date";date.textContent=new Date(order.created_at).toLocaleString("ru-RU");el.append(date);}
   if(order.refund_status){
