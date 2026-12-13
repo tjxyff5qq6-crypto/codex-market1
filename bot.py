@@ -1542,9 +1542,13 @@ async def bank_payment(callback: CallbackQuery):
     min_quantity = int(item["min_quantity"])
     async with pool.acquire() as conn:
         configured_price = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "codex_price")
+        sales_enabled = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "sales_enabled")
     price = int(configured_price or item["rub_price"])
 
-    
+    if str(sales_enabled or "true").lower() != "true":
+        await callback.message.answer("❌ Продажи временно приостановлены.")
+        return
+
     if quantity not in (5, 10, 15, 20) or price <= 0:
         await callback.message.answer(
             "❌ Некорректное количество или стоимость товара."
@@ -1554,25 +1558,44 @@ async def bank_payment(callback: CallbackQuery):
 
     total_amount = quantity * price
 
+    order_id = None
+    stock_shortage = False
     async with pool.acquire() as conn:
-        order_id = await conn.fetchval("""
-            INSERT INTO store_orders (
-                user_id,
-                product_key,
-                product_name,
-                payment_method,
-                quantity,
-                total_amount
+        async with conn.transaction():
+            stock_row = await conn.fetchrow(
+                "SELECT stock FROM product_inventory WHERE product_key=$1 FOR UPDATE",
+                key
             )
-            VALUES ($1, $2, $3, $4, $5, $6)            RETURNING id
-        """,
-            callback.from_user.id,
-            key,
-            item["name"],
-            "bank",
-            quantity,
-            total_amount
-        )
+            if not stock_row or int(stock_row["stock"]) < quantity:
+                stock_shortage = True
+            else:
+                await conn.execute(
+                    "UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1",
+                    key, quantity
+                )
+                order_id = await conn.fetchval("""
+                    INSERT INTO store_orders (
+                        user_id,
+                        product_key,
+                        product_name,
+                        payment_method,
+                        quantity,
+                        total_amount
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6)
+                    RETURNING id
+                """,
+                    callback.from_user.id,
+                    key,
+                    item["name"],
+                    "bank",
+                    quantity,
+                    total_amount
+                )
+
+    if stock_shortage:
+        await callback.message.answer("❌ Недостаточно товара на складе. Обнови каталог и попробуй снова.")
+        return
 
     await callback.message.answer(
         f"🔴 ALFA BANK\n"
@@ -1611,7 +1634,12 @@ async def balance_pay(callback: CallbackQuery):
     min_quantity = int(item["min_quantity"])
     async with pool.acquire() as conn:
         configured_price = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "codex_price")
+        sales_enabled = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key=$1", "sales_enabled")
     price = int(configured_price or item["rub_price"])
+
+    if str(sales_enabled or "true").lower() != "true":
+        await callback.message.answer("❌ Продажи временно приостановлены.")
+        return
 
     if quantity not in (5, 10, 15, 20) or quantity < min_quantity or price <= 0:
         await callback.message.answer(
@@ -1622,25 +1650,37 @@ async def balance_pay(callback: CallbackQuery):
 
     amount = quantity * price
 
+    stock_shortage = False
     async with pool.acquire() as conn:
         async with conn.transaction():
+            stock_row = await conn.fetchrow(
+                "SELECT stock FROM product_inventory WHERE product_key=$1 FOR UPDATE",
+                key
+            )
+            if not stock_row or int(stock_row["stock"]) < quantity:
+                stock_shortage = True
+                new_balance = None
+            else:
+                await conn.execute("""
+                    INSERT INTO user_balances (user_id)
+                    VALUES ($1)
+                    ON CONFLICT (user_id) DO NOTHING
+                """, user_id)
 
-            await conn.execute("""
-                INSERT INTO user_balances (user_id)
-                VALUES ($1)
-                ON CONFLICT (user_id) DO NOTHING
-            """, user_id)
-
-            new_balance = await conn.fetchval("""
-                UPDATE user_balances
-                SET balance = balance - $2,
-                    updated_at = NOW()
-                WHERE user_id = $1
-                  AND balance >= $2
-                RETURNING balance
-            """, user_id, amount)
+                new_balance = await conn.fetchval("""
+                    UPDATE user_balances
+                    SET balance = balance - $2,
+                        updated_at = NOW()
+                    WHERE user_id = $1
+                      AND balance >= $2
+                    RETURNING balance
+                """, user_id, amount)
 
             if new_balance is not None:
+                await conn.execute(
+                    "UPDATE product_inventory SET stock=stock-$2, updated_at=NOW() WHERE product_key=$1",
+                    key, quantity
+                )
                 order_id = await conn.fetchval("""
                     INSERT INTO store_orders (
                         user_id,
@@ -1672,6 +1712,10 @@ async def balance_pay(callback: CallbackQuery):
                     )
                     VALUES ($1, $2, 'purchase', 'completed', $3, NOW())
                 """, user_id, amount, f"Покупка заказа №{order_id}")
+
+    if stock_shortage:
+        await callback.message.answer("❌ Недостаточно товара на складе. Обнови каталог и попробуй снова.")
+        return
 
     if new_balance is None:
         balance = await get_user_balance(user_id)
