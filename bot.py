@@ -6006,11 +6006,11 @@ async def miniapp_admin_support_ticket_action_api(request):
                 UPDATE support_tickets
                 SET status=$1,
                     closed_at=CASE WHEN $1='closed' THEN NOW() ELSE NULL END,
-                    closed_by=CASE WHEN $1='closed' THEN $2 ELSE NULL END,
+                    closed_by=CASE WHEN $1='closed' THEN $2::BIGINT ELSE NULL END,
                     updated_at=NOW()
                 WHERE id=$3 AND status IS DISTINCT FROM $1
                 RETURNING id, user_id
-            """, target_status, admin_id, ticket_id)
+            """, target_status, int(admin_id), ticket_id)
             if not ticket:
                 exists = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM support_tickets WHERE id=$1)", ticket_id)
                 if not exists:
@@ -6018,7 +6018,7 @@ async def miniapp_admin_support_ticket_action_api(request):
                 return web.json_response({"ok": False, "error": "already_in_this_status"}, status=409)
             await conn.execute(
                 "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1,$2,$3)",
-                admin_id, "support_ticket_" + action, f"ticket_id={ticket_id}; user_id={ticket['user_id']}"
+                int(admin_id), "support_ticket_" + action, f"ticket_id={ticket_id}; user_id={ticket['user_id']}"
             )
     user_id = int(ticket["user_id"])
     if action == "close":
