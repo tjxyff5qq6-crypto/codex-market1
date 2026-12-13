@@ -240,60 +240,21 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 </div>
 </section>
 <section id="perks" class="hidden">
-<h1>Бонусы и VIP</h1><p class="sub">Твой статус, приглашения и достижения.</p><button class="cta" id="openCases">🎁 Открыть кейсы</button>
-<div class="card">
-<div class="eyebrow">⭐ VIP-СТАТУС</div><div class="price" id="vipPerksStatus">Не активен</div>
-<div class="note" id="vipPerksUntil">VIP открывает приоритетную очередь поддержки на срок действия статуса.</div>
-<div class="section">VIP-привилегии</div>
-<div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>✨ Удвоенное начисление бонусных баллов поверх множителя Bronze–Platinum<br>🎁 Доступ к специальным VIP-предложениям.</div>
-</div>
-<div class="card">
-<div class="eyebrow">⭐ БОНУСНЫЙ СЧЁТ</div>
-<div class="price" id="loyaltyPoints">0 баллов</div>
-<div class="note" id="loyaltyLifetime">Всего заработано: 0 баллов.</div>
-<div class="section">Как начисляются баллы</div>
-<div class="order-meta">Bronze: бонусы x1,3. Silver: бонусы x1,6. Gold: бонусы x1,7. Platinum: бонусы x2. Временный VIP дополнительно удваивает начисление баллов. Баллы доступны для оплаты будущих заказов.</div>
-<div class="section">Мои достижения</div>
-<div id="achievementsList" class="order-meta">Загрузка достижений…</div>
-</div>
-<div class="card">
-<div class="eyebrow">УРОВЕНЬ ПОКУПАТЕЛЯ</div><div class="price" id="vipTier">🥉 Bronze</div>
-<div class="note" id="vipSpend">Оплачено: —</div>
-<div style="height:9px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="tierProgress" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px;transition:width .25s"></div></div>
-<div class="note" id="tierNext">До следующего уровня: —</div>
-<div class="order-meta" style="margin-top:10px">🥉 Bronze — от 0 ₽ · бонусы x1,3<br>🥈 Silver — от 3 000 ₽ · бонусы x1,6<br>🥇 Gold — от 7 500 ₽ · бонусы x1,7<br>💎 Platinum — от 15 000 ₽ · бонусы x2 и приоритетная поддержка</div>
-<div class="section">Твоя реферальная ссылка</div><div class="order-meta" id="refLink">Загрузка…</div>
-<button class="cta" id="copyRef">Скопировать ссылку</button>
-<div class="note" id="refStats"></div>
-</div>
+<h1>DIGITAL AI CLUB</h1><p class="sub">Зарабатывай баллы, выполняй задания и обменивай награды на полезные привилегии.</p>
+<div class="card"><div class="eyebrow">⭐ VIP-СТАТУС</div><div class="price" id="vipPerksStatus">Не активен</div><div class="note" id="vipPerksUntil">VIP открывает приоритетную очередь поддержки на срок действия статуса.</div><div class="section">VIP-привилегии</div><div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>✨ Удвоенное начисление бонусных баллов поверх множителя Bronze–Platinum<br>🎁 Доступ к специальным VIP-предложениям.</div></div>
+<div class="card"><div class="eyebrow">⭐ БОНУСНЫЙ СЧЁТ</div><div class="price" id="loyaltyPoints">0 баллов</div><div class="note" id="loyaltyLifetime">Всего заработано: 0 баллов.</div><div class="section">Как начисляются баллы</div><div class="order-meta">Баллы начисляются за покупки, достижения и активность. Bronze x1,3 · Silver x1,6 · Gold x1,7 · Platinum x2. Временный VIP дополнительно удваивает начисление.</div></div>
+<div class="card"><div class="eyebrow">🔥 ЕЖЕДНЕВНАЯ АКТИВНОСТЬ</div><div class="name">Серия посещений: <span id="clubStreak">0 дней</span></div><div class="desc">Забирай бесплатный бонус раз в день. За 3 дня подряд — 10 баллов, за каждую 7-дневную серию — 25 баллов.</div><button class="cta" id="openDailyCase">Забрать ежедневный бонус</button><div id="dailyCaseResult" class="note"></div></div>
+<div class="card"><div class="eyebrow">🎯 ЗАДАНИЯ И ДОСТИЖЕНИЯ</div><div class="section">Мои достижения</div><div id="achievementsList" class="order-meta">Загрузка достижений…</div><div class="section">Приглашай друзей</div><div class="order-meta" id="refLink">Загрузка…</div><button class="secondary" id="copyRef">Скопировать ссылку</button><div class="note" id="refStats"></div></div>
+<div class="card"><div class="eyebrow">🏆 УРОВЕНЬ ПОКУПАТЕЛЯ</div><div class="price" id="vipTier">🥉 Bronze</div><div class="note" id="vipSpend">Оплачено: —</div><div style="height:9px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="tierProgress" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px;transition:width .25s"></div></div><div class="note" id="tierNext">До следующего уровня: —</div><div class="order-meta" style="margin-top:10px">🥉 Bronze — от 0 ₽ · x1,3<br>🥈 Silver — от 3 000 ₽ · x1,6<br>🥇 Gold — от 7 500 ₽ · x1,7<br>💎 Platinum — от 15 000 ₽ · x2 и приоритетная поддержка</div></div>
+<div class="card"><div class="eyebrow">🎁 МАГАЗИН НАГРАД</div><div class="desc">Все награды заранее известны. Баллы списываются только после подтверждения обмена.</div><div id="clubRewards">
+<div class="order"><div class="name">VIP на 1 день</div><div class="note">Продлевает текущий VIP, если он уже активен.</div><div class="total"><span>Стоимость</span><strong>300 баллов</strong></div><button class="secondary" data-reward="vip_1d">Обменять</button></div>
+<div class="order"><div class="name">VIP на 3 дня</div><div class="note">Продлевает текущий VIP, если он уже активен.</div><div class="total"><span>Стоимость</span><strong>700 баллов</strong></div><button class="secondary" data-reward="vip_3d">Обменять</button></div>
+<div class="order"><div class="name">Промокод −5% на Codex</div><div class="note">На один заказ, действует 30 дней.</div><div class="total"><span>Стоимость</span><strong>250 баллов</strong></div><button class="secondary" data-reward="coupon_5">Получить промокод</button></div>
+<div class="order"><div class="name">Промокод −10% на Codex</div><div class="note">На один заказ, действует 30 дней.</div><div class="total"><span>Стоимость</span><strong>500 баллов</strong></div><button class="secondary" data-reward="coupon_10">Получить промокод</button></div>
+</div><div id="clubRedeemResult" class="note"></div></div>
+<div class="card"><div class="section">История ежедневных бонусов</div><div id="caseHistory" class="order-meta">Загрузка…</div><div class="section">История обмена наград</div><div id="clubRedemptionHistory" class="order-meta">Загрузка…</div></div>
 </section>
 
-<section id="cases" class="hidden">
-<h1>Кейсы DIGITAL AI</h1><p class="sub">Ежедневный бесплатный бонус и фиксированный PREMIUM-набор с заранее известными наградами.</p>
-<div class="card">
-<div class="product-art"><div class="logo">FREE</div></div>
-<div class="eyebrow">ЕЖЕДНЕВНЫЙ БОНУС</div><div class="name">Бесплатный кейс</div>
-<div class="desc">Случайный небольшой бонус на внутренний баланс: 5, 10, 15 или 20 ₽. Один раз в сутки.</div>
-<button class="cta" id="openDailyCase">Открыть бесплатно</button>
-<div id="dailyCaseResult" class="note"></div>
-</div>
-<div class="card">
-<div class="product-art"><div class="logo">PREMIUM</div></div>
-<div class="eyebrow">ФИКСИРОВАННЫЙ НАБОР · 1 РАЗ НА АККАУНТ</div><div class="name">DIGITAL AI PREMIUM</div>
-<div class="desc">За 300 ₽ с баланса ты гарантированно получаешь: 150 ₽ обратно на баланс, 1 единицу Codex, VIP на 7 дней с приоритетной поддержкой и персональный промокод на скидку 25% для одного следующего заказа Codex. Промокод действует 30 дней. Никаких случайных наград.</div>
-<div class="total"><span>Стоимость набора</span><strong>300 ₽</strong></div>
-<button class="cta" id="openPaidCase">Получить PREMIUM за 300 ₽</button>
-<div id="paidCaseResult" class="note"></div>
-</div>
-<div id="adminPaidCaseControl" class="card hidden">
-<div class="eyebrow">ADMIN · НАСТРОЙКИ КЕЙСОВ</div>
-<div class="section">Управление DIGITAL AI PREMIUM</div>
-<p class="note">Включай PREMIUM только после загрузки настоящих рабочих токенов Codex. Не включай набор, если на складе остались тестовые строки.</p>
-<button class="secondary" id="togglePaidCase">Загрузка…</button>
-<div id="paidCaseAdminResult" class="note"></div>
-</div>
-<div class="card"><div class="section">История кейсов</div><div id="caseHistory" class="order-meta">Загрузка…</div></div>
-</section>
 <section id="support" class="hidden">
 <h1>Поддержка PRO</h1><p class="sub">Напиши нам прямо здесь. Ответы поддержки появятся в этом чате.</p>
 <div class="card">
@@ -330,12 +291,12 @@ function makeIdempotencyKey(){return window.crypto?.randomUUID?window.crypto.ran
 function updateCheckoutTotal(){const base=Math.max(0,quantity*unitPrice-promoDiscount);let use=method==="balance"?Number($("#pointsToUse")?.value||0):0;if(!Number.isSafeInteger(use)||use<0)use=0;$("#checkoutTotal").textContent=money(Math.max(0,base-use));$("#pointsMessage").textContent=use>0?"Будет списано "+use+" баллов. К оплате останется "+money(Math.max(0,base-use))+".":"Можно списать от 100 баллов при оплате с баланса. 1 балл = 1 ₽."}
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
-  const pages=["shop","checkout","payment","orders","profile","perks","cases","support"];
+  const pages=["shop","checkout","payment","orders","profile","perks","support"];
   if(!pages.includes(page))page="shop";
   activePage=page;
   pages.forEach(id=>{const section=$("#"+id);if(section)section.classList.toggle("hidden",id!==page);});
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
-  if(["orders","profile","perks","cases","support"].includes(page))loadData(false);
+  if(["orders","profile","perks","support"].includes(page))loadData(false);
 }
 async function api(path,options={}){
   if(!tg?.initData)throw new Error("Открой Mini App через Telegram-бота.");
@@ -432,10 +393,9 @@ async function loadDataInternal(){
     $("#adminBalanceCredit").classList.toggle("hidden",!data.is_admin);
     $("#adminBroadcast").classList.toggle("hidden",!data.is_admin);
     $("#adminOffers").classList.toggle("hidden",!data.is_admin);
-    $("#adminPaidCaseControl").classList.toggle("hidden",!data.is_admin);
-    $("#adminShopTab").classList.toggle("hidden",!data.is_admin);
+        $("#adminShopTab").classList.toggle("hidden",!data.is_admin);
     $("#adminManagementCard").classList.toggle("hidden",!data.is_owner);
-    if(data.is_admin){["adminTokenImport","adminOffers","adminBroadcast","adminPaidCaseControl"].forEach(id=>$("#adminToolsContainer").append($("#"+id)));$("#adminBalanceCreditMount").append($("#adminBalanceCredit"));}
+    if(data.is_admin){["adminTokenImport","adminOffers","adminBroadcast"].forEach(id=>$("#adminToolsContainer").append($("#"+id)));$("#adminBalanceCreditMount").append($("#adminBalanceCredit"));}
     balance=data.balance;
     pointsAvailable=Number(data.loyalty_points||0);
     $("#pointsAvailable").textContent=pointsAvailable.toLocaleString("ru-RU");
@@ -537,18 +497,17 @@ async function loadDataInternal(){
 
     if(data.cases){
       $("#openDailyCase").disabled=!data.cases.daily_available;
-      $("#openDailyCase").textContent=data.cases.daily_available?"Открыть бесплатно":"Уже открыто сегодня";
-      $("#openPaidCase").disabled=!data.cases.paid_available||data.cases.premium_claimed;
-      $("#openPaidCase").textContent=data.cases.premium_claimed?"PREMIUM уже получен":(data.cases.paid_available?"Получить PREMIUM за 300 ₽":(data.cases.paid_case_enabled?"Временно нет товара":"PREMIUM пока отключён"));
-      $("#vipPerksStatus").textContent=data.vip_until?"⭐ VIP АКТИВЕН":"VIP не активен";
-      $("#vipPerksUntil").textContent=data.vip_until?"Действует до "+new Date(data.vip_until).toLocaleString("ru-RU")+". Обращения автоматически получают VIP-приоритет.":"VIP откроет приоритетную очередь поддержки на срок действия статуса.";
-      $("#adminPaidCaseControl").classList.toggle("hidden",!data.is_admin);
-      $("#togglePaidCase").textContent=data.cases.paid_case_enabled?"Отключить платный кейс":"Включить платный кейс";
-      $("#togglePaidCase").dataset.enabled=data.cases.paid_case_enabled?"true":"false";
+      $("#openDailyCase").textContent=data.cases.daily_available?"Забрать ежедневный бонус":"Сегодня уже получено";
+      $("#clubStreak").textContent=Number(data.cases.streak_days||0)+" дней";
       const history=$("#caseHistory");history.replaceChildren();
-      if(!data.cases.history?.length){history.textContent="Открытий пока нет.";}
-      else data.cases.history.forEach(item=>{const line=document.createElement("div");line.className="order";line.textContent=(item.type==="daily"?"Бесплатный кейс":"DIGITAL AI PREMIUM")+" · "+item.reward+(item.order_id?" · заказ №"+item.order_id:"");history.append(line);});
+      if(!data.cases.history?.length){history.textContent="Ежедневных бонусов пока нет.";}
+      else data.cases.history.forEach(item=>{const line=document.createElement("div");line.className="order";line.textContent="Ежедневный бонус · "+item.reward;history.append(line);});
     }
+    $("#vipPerksStatus").textContent=data.vip_until?"⭐ VIP АКТИВЕН":"VIP не активен";
+    $("#vipPerksUntil").textContent=data.vip_until?"Действует до "+new Date(data.vip_until).toLocaleString("ru-RU")+". Обращения автоматически получают VIP-приоритет.":"VIP откроет приоритетную очередь поддержки на срок действия статуса.";
+    const clubHistory=$("#clubRedemptionHistory");clubHistory.replaceChildren();
+    if(!data.club?.redemptions?.length){clubHistory.textContent="Обменов пока нет.";}
+    else data.club.redemptions.forEach(item=>{const line=document.createElement("div");line.className="order";line.textContent=item.reward+" · −"+item.points_spent+" баллов"+(item.promo_code?" · "+item.promo_code:"");clubHistory.append(line);});
     $("#availableBalance").textContent=money(balance);
     cachedOrders=data.orders||[];renderOrders();
   }catch(e){$("#ordersList").textContent="Не удалось загрузить данные. Открой приложение заново."}
@@ -811,7 +770,6 @@ $("#profileTopupAmounts").addEventListener("click",async(event)=>{
 });
 $("#profileOrders").addEventListener("click",()=>show("orders"));
 $("#profileVipDetails").addEventListener("click",()=>show("perks"));
-$("#openCases").addEventListener("click",()=>show("cases"));
 $("#readAllNotifications").addEventListener("click",async()=>{
  const btn=$("#readAllNotifications");btn.disabled=true;
  try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData})});await loadData(true);}
@@ -883,32 +841,29 @@ $("#refreshFaqAdmin").addEventListener("click",loadAdminFaq);
 document.querySelectorAll(".shop-tab").forEach(b=>b.addEventListener("click",()=>{const tab=b.dataset.shopTab;if(tab==="admin"&&$("#adminShopTab").classList.contains("hidden"))return;document.querySelectorAll(".shop-tab").forEach(x=>x.classList.toggle("active",x===b));$("#shopProductPane").classList.toggle("hidden",tab!=="product");$("#shopReviewsPane").classList.toggle("hidden",tab!=="reviews");$("#shopAdminPane").classList.toggle("hidden",tab!=="admin");$("#shopFaqPane").classList.toggle("hidden",tab!=="faq");if(tab==="faq")loadShopFaq();}));
 document.querySelectorAll(".nav button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.page)));
 $("#copyRef").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("#refLink").textContent);$("#copyRef").textContent="Ссылка скопирована";}catch(e){alert("Не удалось скопировать автоматически. Выдели ссылку и скопируй её.");}});
-$("#togglePaidCase").addEventListener("click",async()=>{
-  const btn=$("#togglePaidCase"),result=$("#paidCaseAdminResult");
-  const enable=btn.dataset.enabled!=="true";
-  if(enable&&!confirm("Убедись, что в склад загружены настоящие рабочие токены Codex, а не тестовые строки. Включить платный кейс?"))return;
-  btn.disabled=true;result.textContent="Сохраняем настройку…";
-  try{
-    const data=await api("/miniapp/admin/cases/paid-toggle",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,enabled:enable})});
-    result.textContent=data.enabled?"Платный кейс включён. Доступно токенов: "+data.stock+".":"Платный кейс отключён.";
-    result.className="note success";await loadData(true);
-  }catch(e){result.textContent=e.message==="case_out_of_stock"?"На складе нет доступных токенов.":"Не удалось изменить настройку: "+e.message;result.className="note error";}
-  finally{btn.disabled=false;}
-});
 $("#openDailyCase").addEventListener("click",async()=>{
   const btn=$("#openDailyCase"),result=$("#dailyCaseResult");btn.disabled=true;btn.closest(".card").classList.add("case-opening");result.textContent="Открываем кейс…";
   try{const data=await api("/miniapp/cases/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,case_type:"daily"})});
-    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 Выпало: "+data.reward;result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData(true);
+    balance=data.balance;pointsAvailable=Number(data.loyalty_points||pointsAvailable);$("#profileBalance").textContent=money(balance);result.textContent="🎉 Выпало: "+data.reward+(data.streak_bonus_points?" · серия "+data.streak_days+" дней: +"+data.streak_bonus_points+" баллов":"");result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData(true);
   }catch(e){result.textContent=e.message==="daily_case_used"?"Бесплатный кейс уже открыт сегодня.":"Не удалось открыть кейс: "+e.message;result.className="note error";await loadData(true);}
   finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
 });
-$("#openPaidCase").addEventListener("click",async()=>{
-  if(!confirm("Списать 300 ₽ с баланса за DIGITAL AI PREMIUM? В набор входят 150 ₽ на баланс, 1 Codex, VIP на 7 дней и персональный промокод 25% на один заказ Codex. Набор доступен один раз на аккаунт."))return;
-  const btn=$("#openPaidCase"),result=$("#paidCaseResult");btn.disabled=true;btn.closest(".card").classList.add("case-opening");result.textContent="Открываем кейс…";
-  try{const data=await api("/miniapp/cases/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,case_type:"paid"})});
-    balance=data.balance;$("#profileBalance").textContent=money(balance);result.textContent="🎉 "+data.reward+". Твой промокод: "+data.promo_code+". Заказ №"+data.order_id+(data.delivery_status==="sent"?". Codex отправлен в Telegram.":". Codex ожидает обработки.");result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData(true);
-  }catch(e){const msg=e.message==="insufficient_balance"?"Для PREMIUM нужно 300 ₽ на балансе.":e.message==="case_out_of_stock"?"Сейчас нет доступных единиц Codex.":e.message==="premium_already_purchased"?"DIGITAL AI PREMIUM уже был получен на этом аккаунте.":"Не удалось оформить PREMIUM: "+e.message;result.textContent=msg;result.className="note error";await loadData(true);}
-  finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
+$("#clubRewards").addEventListener("click",async(event)=>{
+  const btn=event.target.closest("button[data-reward]");if(!btn)return;
+  const reward=btn.dataset.reward;
+  const labels={vip_1d:"VIP на 1 день за 300 баллов",vip_3d:"VIP на 3 дня за 700 баллов",coupon_5:"промокод на 5% за 250 баллов",coupon_10:"промокод на 10% за 500 баллов"};
+  if(!confirm("Обменять баллы на "+labels[reward]+"?"))return;
+  const result=$("#clubRedeemResult"),requestKey=btn.dataset.requestKey||makeIdempotencyKey();
+  btn.dataset.requestKey=requestKey;btn.disabled=true;result.textContent="Оформляем награду…";result.className="note";
+  try{
+    const data=await api("/miniapp/club/redeem",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,reward_key:reward,request_key:requestKey})});
+    delete btn.dataset.requestKey;
+    result.textContent="🎉 Получено: "+data.reward+(data.promo_code?". Промокод: "+data.promo_code+" (30 дней, один заказ Codex).":" · действует до "+new Date(data.vip_until).toLocaleString("ru-RU"))+".";
+    result.className="note success";tg?.HapticFeedback?.notificationOccurred("success");await loadData(true);
+  }catch(e){
+    result.textContent=e.message==="insufficient_points"?"Недостаточно баллов для этой награды.":"Не удалось обменять баллы: "+e.message;
+    result.className="note error";await loadData(true);
+  }finally{btn.disabled=false;}
 });
 let supportChatLoading=false,supportChatReloadRequested=false,supportChatRenderedKey="";
 async function loadSupportChat(){
