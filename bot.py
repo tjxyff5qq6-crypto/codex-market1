@@ -5,6 +5,7 @@ import asyncio
 import asyncpg
 import time
 import json
+import resource
 import hmac
 import hashlib
 import secrets
@@ -48,6 +49,48 @@ pool = None
 BOT_USERNAME = None
 broadcast_tasks = set()
 PROCESS_STARTED_AT = time.time()
+LAST_CPU_SAMPLE = None
+EVENT_LOOP_LAG_MS = 0.0
+PERFORMANCE_MONITOR_TASK = None
+
+
+def read_process_memory_mb():
+    try:
+        with open('/proc/self/status', 'r', encoding='utf-8') as status_file:
+            for line in status_file:
+                if line.startswith('VmRSS:'):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def read_system_memory():
+    values = {}
+    try:
+        with open('/proc/meminfo', 'r', encoding='utf-8') as memory_file:
+            for line in memory_file:
+                key, value = line.split(':', 1)
+                if key in ('MemTotal', 'MemAvailable'):
+                    values[key] = int(value.strip().split()[0])
+        total = values.get('MemTotal')
+        available = values.get('MemAvailable')
+        if total and available is not None:
+            used = total - available
+            return {'total_mb': round(total / 1024), 'used_mb': round(used / 1024),
+                    'used_percent': round(used / total * 100, 1)}
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+async def monitor_event_loop():
+    global EVENT_LOOP_LAG_MS
+    loop = asyncio.get_running_loop()
+    while True:
+        expected = loop.time() + 1.0
+        await asyncio.sleep(1.0)
+        EVENT_LOOP_LAG_MS = round(max(0.0, loop.time() - expected) * 1000, 1)
 
 
 def token_cipher():
@@ -5284,6 +5327,7 @@ async def miniapp_admin_analytics_api(request):
 
 
 async def miniapp_admin_system_api(request):
+    global LAST_CPU_SAMPLE
     admin_id=validate_telegram_init_data(request.query.get("initData",""))
     if admin_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
     if admin_id not in ADMIN_IDS:return web.json_response({"ok":False,"error":"forbidden"},status=403)
@@ -5299,7 +5343,22 @@ async def miniapp_admin_system_api(request):
             failed_deliveries=await conn.fetchval("SELECT COUNT(*) FROM order_deliveries WHERE delivery_status='failed'")
             stuck_deliveries=await conn.fetchval("SELECT COUNT(*) FROM order_deliveries WHERE delivery_status='sending' AND created_at<NOW()-INTERVAL '10 minutes'")
             stock=await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
-        return web.json_response({"ok":True,"service":"online","database":"connected","db_ms":db_ms,"uptime_seconds":int(time.time()-PROCESS_STARTED_AT),"pool_size":pool.get_size(),"pool_idle":pool.get_idle_size(),"pool_max":pool.get_max_size(),"bot_username":BOT_USERNAME,"stock":int(stock or 0),"pending_receipts":int(receipts or 0),"pending_paid":int(pending or 0),"failed_deliveries":int(failed_deliveries or 0),"stuck_deliveries":int(stuck_deliveries or 0),"errors_24h":int(errors or 0),"last_event":({"component":latest["component"],"status":latest["status"],"details":latest["details"],"created_at":latest["created_at"].isoformat() if latest["created_at"] else None} if latest else None),"checked_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())})
+        now_mono = time.monotonic()
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        cpu_seconds = usage.ru_utime + usage.ru_stime
+        cpu_percent = None
+        if LAST_CPU_SAMPLE is not None:
+            previous_time, previous_cpu = LAST_CPU_SAMPLE
+            elapsed = now_mono - previous_time
+            if elapsed > 0:
+                cpu_percent = round(min(100.0, max(0.0, (cpu_seconds - previous_cpu) / elapsed / max(1, os.cpu_count() or 1) * 100)), 1)
+        LAST_CPU_SAMPLE = (now_mono, cpu_seconds)
+        try:
+            load_average = round(os.getloadavg()[0], 2)
+        except (AttributeError, OSError):
+            load_average = None
+        memory = read_system_memory()
+        return web.json_response({"ok":True,"service":"online","database":"connected","db_ms":db_ms,"uptime_seconds":int(time.time()-PROCESS_STARTED_AT),"pool_size":pool.get_size(),"pool_idle":pool.get_idle_size(),"pool_max":pool.get_max_size(),"cpu_percent":cpu_percent,"process_memory_mb":read_process_memory_mb(),"system_memory":memory,"cpu_cores":os.cpu_count() or 1,"load_average_1m":load_average,"event_loop_lag_ms":EVENT_LOOP_LAG_MS,"bot_username":BOT_USERNAME,"stock":int(stock or 0),"pending_receipts":int(receipts or 0),"pending_paid":int(pending or 0),"failed_deliveries":int(failed_deliveries or 0),"stuck_deliveries":int(stuck_deliveries or 0),"errors_24h":int(errors or 0),"last_event":({"component":latest["component"],"status":latest["status"],"details":latest["details"],"created_at":latest["created_at"].isoformat() if latest["created_at"] else None} if latest else None),"checked_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())})
     except Exception:
         logging.exception("Admin system status check failed")
         return web.json_response({"ok":False,"service":"degraded","database":"unavailable"},status=503)
@@ -5499,8 +5558,9 @@ async def health_check(request):
 
 
 async def on_startup(app):
-    global BOT_USERNAME
+    global BOT_USERNAME, PERFORMANCE_MONITOR_TASK
     await init_db()
+    PERFORMANCE_MONITOR_TASK = asyncio.create_task(monitor_event_loop())
     me = await bot.get_me()
     BOT_USERNAME = me.username or ""
 
@@ -5512,6 +5572,14 @@ async def on_startup(app):
 
 
 async def on_shutdown(app):
+    global PERFORMANCE_MONITOR_TASK
+    if PERFORMANCE_MONITOR_TASK is not None:
+        PERFORMANCE_MONITOR_TASK.cancel()
+        try:
+            await PERFORMANCE_MONITOR_TASK
+        except asyncio.CancelledError:
+            pass
+        PERFORMANCE_MONITOR_TASK = None
     if pool:
         await pool.close()
 
