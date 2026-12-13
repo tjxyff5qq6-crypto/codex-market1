@@ -177,13 +177,22 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <h1>Личный кабинет</h1><p class="sub">Информация о твоём аккаунте DIGITAL AI.</p>
 <div class="card">
 <div class="eyebrow">ТЕКУЩИЙ БАЛАНС</div><div class="price" id="profileBalance">— ₽</div>
+<div class="section" style="margin-top:16px">💰 Пополнить баланс</div>
+ <p class="note">Выбери сумму. Заявка поступит администраторам на проверку; после подтверждения средства будут зачислены на баланс.</p>
+ <div id="profileTopupAmounts" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
+  <button class="secondary" data-topup-amount="100" style="flex:1 1 28%;margin:0">100 ₽</button>
+  <button class="secondary" data-topup-amount="300" style="flex:1 1 28%;margin:0">300 ₽</button>
+  <button class="secondary" data-topup-amount="500" style="flex:1 1 28%;margin:0">500 ₽</button>
+  <button class="secondary" data-topup-amount="1000" style="flex:1 1 28%;margin:0">1 000 ₽</button>
+  <button class="secondary" data-topup-amount="2000" style="flex:1 1 28%;margin:0">2 000 ₽</button>
+ </div>
+ <div id="profileTopupResult" class="note" aria-live="polite"></div>
 <div id="profileVipCard" style="margin:16px 0 5px;padding:14px;border:1px solid #6846a0;border-radius:15px;background:linear-gradient(120deg,#30204e,#1a1728)">
 <div class="eyebrow">СТАТУС АККАУНТА</div>
 <div id="profileVipBadge" style="font-size:19px;font-weight:900;margin:7px 0;color:#d7c5ff">◇ Обычный аккаунт</div>
 <div class="note" id="profileVipUntil">VIP-привилегии пока не активны.</div>
 <button class="secondary" id="profileVipDetails">Посмотреть бонусы и VIP</button>
 </div>
-<p class="note">Пополнение баланса пока доступно через существующий раздел бота. Здесь можно посмотреть баланс и историю заказов.</p>
 <button class="cta" id="profileOrders">Мои заказы</button>
 </div>
 <div class="card">
@@ -632,6 +641,25 @@ $("#receiptFile").addEventListener("change",async event=>{
 });
 $("#toOrders").addEventListener("click",()=>show("orders"));
 $("#refreshOrders").addEventListener("click",loadData);
+$("#profileTopupAmounts").addEventListener("click",async(event)=>{
+ const button=event.target.closest("[data-topup-amount]");
+ if(!button||button.disabled)return;
+ const amount=Number(button.dataset.topupAmount),root=$("#profileTopupResult");
+ const buttons=[...$("#profileTopupAmounts").querySelectorAll("button")];
+ buttons.forEach(item=>item.disabled=true);
+ root.textContent="Отправляем заявку…";root.className="note";
+ try{
+  const result=await api("/miniapp/balance/topup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,amount})});
+  if(result.pending){
+   root.textContent="У тебя уже есть незавершённая заявка №"+result.transaction_id+" на "+money(result.amount)+". Дождись её обработки.";
+  }else{
+   root.textContent="✓ Заявка №"+result.transaction_id+" на "+money(result.amount)+" отправлена администраторам. После проверки баланс обновится, а уведомление придёт в Telegram.";
+  }
+  root.className="note success";
+ }catch(e){
+  root.textContent="Не удалось создать заявку: "+e.message;root.className="note error";
+ }finally{buttons.forEach(item=>item.disabled=false);}
+});
 $("#profileOrders").addEventListener("click",()=>show("orders"));
 $("#profileVipDetails").addEventListener("click",()=>show("perks"));
 $("#openCases").addEventListener("click",()=>show("cases"));
