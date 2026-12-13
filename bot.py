@@ -1158,7 +1158,7 @@ async def award_loyalty_for_order(conn, user_id: int, order_id: int, total_amoun
         "SELECT COALESCE(SUM(total_amount),0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL",
         user_id
     ) or 0)
-    tier_multiplier = 2.0 if lifetime_spent >= 15000 else 1.7 if lifetime_spent >= 7500 else 1.1 if lifetime_spent >= 3000 else 1.5
+    tier_multiplier = 2.0 if lifetime_spent >= 15000 else 1.7 if lifetime_spent >= 7500 else 1.6 if lifetime_spent >= 3000 else 1.5
     base_points = max(0, int(total_amount or 0) // 100)
     points = int(base_points * tier_multiplier) * (2 if vip else 1)
     if points:
@@ -4583,7 +4583,7 @@ async def miniapp_data_api(request):
             "next_tier": ("Silver" if int(paid_total or 0) < 3000 else "Gold" if int(paid_total or 0) < 7500 else "Platinum" if int(paid_total or 0) < 15000 else "Максимальный уровень"),
             "next_threshold": (3000 if int(paid_total or 0) < 3000 else 7500 if int(paid_total or 0) < 7500 else 15000),
             "progress_percent": (min(100, int(int(paid_total or 0) * 100 / 3000)) if int(paid_total or 0) < 3000 else min(100, int((int(paid_total or 0)-3000) * 100 / 4500)) if int(paid_total or 0) < 7500 else min(100, int((int(paid_total or 0)-7500) * 100 / 7500)) if int(paid_total or 0) < 15000 else 100),
-            "bonus_multiplier": (2.0 if int(paid_total or 0) >= 15000 else 1.7 if int(paid_total or 0) >= 7500 else 1.1 if int(paid_total or 0) >= 3000 else 1.5),
+            "bonus_multiplier": (2.0 if int(paid_total or 0) >= 15000 else 1.7 if int(paid_total or 0) >= 7500 else 1.6 if int(paid_total or 0) >= 3000 else 1.5),
             "priority_support": int(paid_total or 0) >= 15000
         },
         "referral": {
