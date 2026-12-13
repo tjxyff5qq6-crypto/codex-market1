@@ -161,29 +161,29 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .pass-track-loading{font-size:12px;color:var(--muted);padding:16px}
 @media(max-width:380px){.pass-level-card{flex-basis:100px}.pass-premium-buy{align-items:flex-start;flex-direction:column}.pass-premium-buy button{width:100%}}
 
-/* DIGITAL AI — праздничная зимняя тема */
-:root{--bg:#080d0c;--panel:#121c19;--panel2:#1b2923;--accent:#d84b54;--line:#293b32;--green:#70d6a0}
-body{background:radial-gradient(ellipse at 50% -18%,#244b37 0,transparent 48%),radial-gradient(ellipse at 100% 30%,#4b2026 0,transparent 34%),var(--bg)}
-body:before,body:after{content:"";position:fixed;inset:-20% 0 auto;height:125vh;pointer-events:none;z-index:20;background-repeat:repeat;background-size:190px 230px;opacity:.24;animation:holidaySnow 19s linear infinite}
+/* DIGITAL AI — мягкая новогодняя зимняя тема */
+:root{--bg:#090e0c;--panel:#141c18;--panel2:#1c2721;--text:#f4f1e9;--muted:#aaa99f;--accent:#b94c50;--line:#303b34;--green:#83b99a}
+body{background:radial-gradient(ellipse at 50% -18%,#1d382b 0,transparent 52%),radial-gradient(ellipse at 100% 28%,#382126 0,transparent 36%),var(--bg)}
+body:before,body:after{content:"";position:fixed;inset:-20% 0 auto;height:125vh;pointer-events:none;z-index:20;background-repeat:repeat;background-size:190px 230px;opacity:.19;animation:holidaySnow 22s linear infinite}
 body:before{background-image:radial-gradient(2px 2px at 18px 28px,#fff 98%,transparent),radial-gradient(1.5px 1.5px at 92px 118px,#e8fff0 98%,transparent),radial-gradient(2px 2px at 156px 72px,#fff 98%,transparent)}
-body:after{background-image:radial-gradient(1px 1px at 48px 82px,#fff 98%,transparent),radial-gradient(2px 2px at 132px 166px,#fff 98%,transparent);background-size:240px 280px;opacity:.14;animation-duration:27s;animation-direction:reverse}
+body:after{background-image:radial-gradient(1px 1px at 48px 82px,#fff 98%,transparent),radial-gradient(2px 2px at 132px 166px,#fff 98%,transparent);background-size:240px 280px;opacity:.11;animation-duration:30s;animation-direction:reverse}
 @keyframes holidaySnow{from{transform:translateY(-5%)}to{transform:translateY(18%)}}
 .wrap{position:relative;z-index:1}
 .top{margin-bottom:15px}
-.brand{color:#f0d28a;text-shadow:0 0 15px #d7a64b55}
-.pill{color:#f4d58e;background:#30251b;border-color:#76562e}
-.card{background:linear-gradient(145deg,#18251f,#101714);border-color:#2d4438}
-.cta{background:linear-gradient(100deg,#a92f3d,#d9a84f);box-shadow:0 8px 24px #a92f3d33}
-.nav{background:#0b120fee;border-top-color:#34483b}
-.nav button.active{background:#2a2119;border-color:#795a32;color:#f2d28e}
-.catalog-category.active,.shop-tab.active,.admin-tab.active{background:#35231f;border-color:#9a583d;color:#ffe0a1}
-.digital-pass-banner{border-color:#80623c;background:radial-gradient(ellipse at 50% -20%,rgba(197,65,70,.25),transparent 58%),linear-gradient(145deg,#1c3025,#151b18 58%,#33221b)}
-.digital-pass-mark strong{color:#f0c977}
-.digital-pass-season{border-color:#b78a4c66;background:#80602a22;color:#f3d99e}
-.pass-track-block.free-track{border-color:#54745d}
-.pass-track-block.premium-track{border-color:#a77b3e;background:linear-gradient(145deg,#30251a,#171b18)}
-.holiday-ribbon{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 19px;padding:9px 12px;border:1px solid #765b35;border-radius:13px;background:linear-gradient(100deg,#183629,#34201f);color:#f4d99d;font-size:10px;font-weight:900;letter-spacing:1.25px;text-align:center;box-shadow:0 7px 22px #0004}
-.holiday-ribbon span{color:#d66a65}
+.brand{color:#d8c7a2;text-shadow:0 0 10px #b9a77a22}
+.pill{color:#d9c8a5;background:#20251f;border-color:#4a5143}
+.card{background:linear-gradient(145deg,#19241e,#111815);border-color:#303e34}
+.cta{background:linear-gradient(105deg,#963c46,#b46c58);box-shadow:0 6px 18px #8d343322}
+.nav{background:#0b120fee;border-top-color:#303d34}
+.nav button.active{background:#242c25;border-color:#68745f;color:#e2d4b6}
+.catalog-category.active,.shop-tab.active,.admin-tab.active{background:#302523;border-color:#78514a;color:#e8d7bd}
+.digital-pass-banner{border-color:#596b56;background:radial-gradient(ellipse at 50% -20%,rgba(163,65,70,.16),transparent 58%),linear-gradient(145deg,#1a2b21,#151b18 58%,#2a2020)}
+.digital-pass-mark strong{color:#d9c8a5}
+.digital-pass-season{border-color:#71634a66;background:#66573818;color:#d8c8a7}
+.pass-track-block.free-track{border-color:#496451}
+.pass-track-block.premium-track{border-color:#75634b;background:linear-gradient(145deg,#28251e,#171b18)}
+.holiday-ribbon{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 19px;padding:9px 12px;border:1px solid #4c5c4b;border-radius:13px;background:linear-gradient(100deg,#1b3025,#302124);color:#d9d0bc;font-size:10px;font-weight:850;letter-spacing:1.1px;text-align:center;box-shadow:0 6px 18px #0003}
+.holiday-ribbon span{color:#c87970}
 @media(prefers-reduced-motion:reduce){body:before,body:after{animation:none}}
 
 </style>
