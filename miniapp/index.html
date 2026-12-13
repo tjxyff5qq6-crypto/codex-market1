@@ -860,7 +860,9 @@ async function purchaseDigitalProduct(key, method, button){
    ?"Недостаточно средств на балансе. Доступно: "+money(e.balance||balance)+"."
    :e.message==="product_file_unavailable"
     ?"Этот PDF пока не загружен. Попробуй позже или напиши в поддержку."
-    :"Не удалось оформить заказ: "+e.message;
+    :e.message==="bank_details_not_configured"
+     ?"Банковские реквизиты пока не настроены. Оплата с баланса доступна."
+     :"Не удалось оформить заказ: "+e.message;
   alert(message);
  }finally{
   buttons.forEach(x=>x.disabled=false);button.textContent=original;
