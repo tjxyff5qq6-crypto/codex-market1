@@ -5251,11 +5251,7 @@ async def miniapp_data_api(request):
             } for row in club_redemption_rows]
         },
         "support_tickets": [{"id": row["id"], "message": row["message"], "status": row["status"], "priority": row["priority"]} for row in support_rows],
-        "bank": {
-            "name": "АЛЬФА БАНК",
-            "card": "XXXX XXXX XXXX XXXX",
-            "recipient": "IVAN IVANOV"
-        }
+        "bank": bank_details
     })
 
 
@@ -5482,6 +5478,13 @@ async def miniapp_order_api(request):
         return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
 
     item = PRODUCTS[key]
+    bank_details = {
+        "name": TOPUP_BANK_NAME,
+        "card": TOPUP_CARD_NUMBER,
+        "recipient": TOPUP_RECIPIENT_NAME
+    }
+    if method == "bank" and (not TOPUP_CARD_NUMBER or not TOPUP_RECIPIENT_NAME):
+        return web.json_response({"ok": False, "error": "bank_details_not_configured"}, status=503)
     async with pool.acquire() as setting_conn:
         current_price = await setting_conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='codex_price'")
         sales_enabled = await setting_conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled'")
@@ -5506,7 +5509,7 @@ async def miniapp_order_api(request):
                 if existing_order["payment_method"] == "balance":
                     balance_now = await conn.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
                     return web.json_response({"ok": True, "method": "balance", "order_id": int(existing_order["id"]), "balance": int(balance_now or 0), "subtotal": int(existing_order["subtotal_amount"] or 0), "discount": int(existing_order["discount_amount"] or 0), "total": int(existing_order["total_amount"] or 0), "idempotent_replay": True})
-                return web.json_response({"ok": True, "method": "bank", "order_id": int(existing_order["id"]), "subtotal": int(existing_order["subtotal_amount"] or 0), "discount": int(existing_order["discount_amount"] or 0), "total": int(existing_order["total_amount"] or 0), "bank": {"name": "АЛЬФА БАНК", "card": "XXXX XXXX XXXX XXXX", "recipient": "IVAN IVANOV"}, "idempotent_replay": True})
+                return web.json_response({"ok": True, "method": "bank", "order_id": int(existing_order["id"]), "subtotal": int(existing_order["subtotal_amount"] or 0), "discount": int(existing_order["discount_amount"] or 0), "total": int(existing_order["total_amount"] or 0), "bank": bank_details, "idempotent_replay": True})
             stock = await conn.fetchval("SELECT stock FROM product_inventory WHERE product_key=$1 FOR UPDATE", key)
             if stock is None or int(stock) < quantity:
                 return web.json_response({"ok": False, "error": "out_of_stock", "stock": int(stock or 0)}, status=409)
