@@ -5360,6 +5360,12 @@ async def miniapp_admin_system_api(request):
             await conn.fetchval("SELECT 1")
             db_ms=round((time.monotonic()-started)*1000,1)
             latest=await conn.fetchrow("SELECT component,status,details,created_at FROM system_health_events ORDER BY id DESC LIMIT 1")
+            recent_errors=await conn.fetch("""
+                SELECT component,status,details,created_at
+                FROM system_health_events
+                WHERE status IN ('error','failed','critical')
+                ORDER BY id DESC LIMIT 15
+            """)
             errors=await conn.fetchval("SELECT COUNT(*) FROM system_health_events WHERE status IN ('error','failed','critical') AND created_at>=NOW()-INTERVAL '24 hours'")
             receipts=await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new' AND payment_method='bank' AND receipt_file_id IS NOT NULL")
             pending=await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE paid_at IS NOT NULL AND status IN ('paid','processing','ready')")
@@ -5381,7 +5387,7 @@ async def miniapp_admin_system_api(request):
         except (AttributeError, OSError):
             load_average = None
         memory = read_system_memory()
-        return web.json_response({"ok":True,"service":"online","database":"connected","db_ms":db_ms,"uptime_seconds":int(time.time()-PROCESS_STARTED_AT),"pool_size":pool.get_size(),"pool_idle":pool.get_idle_size(),"pool_max":pool.get_max_size(),"cpu_percent":cpu_percent,"process_memory_mb":read_process_memory_mb(),"system_memory":memory,"cpu_cores":os.cpu_count() or 1,"load_average_1m":load_average,"event_loop_lag_ms":EVENT_LOOP_LAG_MS,"bot_username":BOT_USERNAME,"stock":int(stock or 0),"pending_receipts":int(receipts or 0),"pending_paid":int(pending or 0),"failed_deliveries":int(failed_deliveries or 0),"stuck_deliveries":int(stuck_deliveries or 0),"errors_24h":int(errors or 0),"last_event":({"component":latest["component"],"status":latest["status"],"details":latest["details"],"created_at":latest["created_at"].isoformat() if latest["created_at"] else None} if latest else None),"checked_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())})
+        return web.json_response({"ok":True,"service":"online","database":"connected","db_ms":db_ms,"uptime_seconds":int(time.time()-PROCESS_STARTED_AT),"pool_size":pool.get_size(),"pool_idle":pool.get_idle_size(),"pool_max":pool.get_max_size(),"cpu_percent":cpu_percent,"process_memory_mb":read_process_memory_mb(),"system_memory":memory,"cpu_cores":os.cpu_count() or 1,"load_average_1m":load_average,"event_loop_lag_ms":EVENT_LOOP_LAG_MS,"bot_username":BOT_USERNAME,"stock":int(stock or 0),"pending_receipts":int(receipts or 0),"pending_paid":int(pending or 0),"failed_deliveries":int(failed_deliveries or 0),"stuck_deliveries":int(stuck_deliveries or 0),"errors_24h":int(errors or 0),"recent_errors":[{"component":r["component"],"status":r["status"],"details":r["details"],"created_at":r["created_at"].isoformat() if r["created_at"] else None} for r in recent_errors],"last_event":({"component":latest["component"],"status":latest["status"],"details":latest["details"],"created_at":latest["created_at"].isoformat() if latest["created_at"] else None} if latest else None),"checked_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())})
     except Exception:
         logging.exception("Admin system status check failed")
         return web.json_response({"ok":False,"service":"degraded","database":"unavailable"},status=503)
@@ -5761,16 +5767,17 @@ async def customer_access_middleware(request, handler):
                 )
             if blocked:
                 return web.json_response({"ok": False, "error": "account_blocked"}, status=403)
+    safe_path = "/telegram/[redacted]" if request.path.startswith("/telegram/") else request.path
     try:
         response = await handler(request)
         if response.status >= 500 and request.path not in ("/", "/health"):
-            await record_system_event("http", "error", f"{request.method} {request.path} returned HTTP {response.status}")
+            await record_system_event("http", "error", f"{request.method} {safe_path} returned HTTP {response.status}")
         return response
     except web.HTTPException:
         raise
     except Exception as exc:
         try:
-            await record_system_event("http", "critical", f"{request.method} {request.path}: {type(exc).__name__}: {str(exc)[:500]}")
+            await record_system_event("http", "critical", f"{request.method} {safe_path}: {type(exc).__name__}: {str(exc)[:500]}")
         except Exception:
             logging.exception("Could not persist HTTP error event")
         raise
