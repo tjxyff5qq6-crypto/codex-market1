@@ -20,8 +20,16 @@ h1{font-size:28px;line-height:1.12;margin:0 0 8px;letter-spacing:-.8px}h2{font-s
 .total{display:flex;justify-content:space-between;align-items:center;margin:17px 0 12px;color:var(--muted)}.total strong{font-size:22px;color:var(--text)}
 .cta{width:100%;border:0;border-radius:14px;padding:15px;background:linear-gradient(100deg,#8d55ef,#b276ff);color:white;font-size:15px;font-weight:850;box-shadow:0 8px 24px #8d55ef44}.cta:disabled{opacity:.55}.secondary{width:100%;border:1px solid var(--line);border-radius:13px;padding:13px;background:#1a1927;color:var(--text);font-weight:750;margin-top:9px}
 .note{font-size:12px;line-height:1.5;color:var(--muted);margin:12px 2px 0}.hidden{display:none!important}
-.nav{position:fixed;bottom:0;left:0;right:0;padding:7px max(10px,env(safe-area-inset-left)) calc(7px + env(safe-area-inset-bottom));background:#0d0c14ed;border-top:1px solid #29263a;backdrop-filter:blur(18px);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;z-index:5}
-.nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;min-height:56px;border:1px solid transparent;background:transparent;color:#8e8aa2;padding:5px 1px;font-size:10px;font-weight:750;line-height:1.1;border-radius:12px;overflow:hidden}.nav button.active{background:#241a39;border-color:#49336b;color:#d7c5ff}.nav-icon{font-size:18px;line-height:1}.nav-label{display:block;width:100%;font-size:10px;line-height:1.1;letter-spacing:-.25px;text-align:center;white-space:nowrap}@media(max-width:360px){.nav{gap:3px;padding-left:7px;padding-right:7px}.nav button{min-height:52px}.nav-label{font-size:9px}.nav-icon{font-size:17px}}
+.nav{position:fixed;bottom:0;left:0;right:0;padding:7px max(8px,env(safe-area-inset-left)) calc(7px + env(safe-area-inset-bottom));background:#0d0c14ed;border-top:1px solid #29263a;backdrop-filter:blur(18px);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;z-index:5}
+.nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;min-height:56px;border:1px solid transparent;background:transparent;color:#8e8aa2;padding:5px 0;font-size:10px;font-weight:750;line-height:1.1;border-radius:12px;overflow:hidden}.nav button.active{background:#241a39;border-color:#49336b;color:#d7c5ff}.nav-icon{font-size:18px;line-height:1}.nav-label{display:block;width:100%;min-width:0;font-size:8px;line-height:1.1;letter-spacing:-.35px;text-align:center;white-space:nowrap;overflow:visible}@media(max-width:360px){.nav{gap:1px;padding-left:5px;padding-right:5px}.nav button{min-height:52px}.nav-label{font-size:7.5px;letter-spacing:-.4px}.nav-icon{font-size:17px}}
+.profile-wallets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.profile-wallet{min-width:0;min-height:104px;padding:13px 11px;border:1px solid #39314f;border-radius:16px;background:linear-gradient(145deg,#211b35,#12121e);display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
+.profile-wallet.points{border-color:#59452f;background:linear-gradient(145deg,#302719,#17141b)}
+.profile-wallet-label{font-size:9px;line-height:1.25;letter-spacing:.8px;font-weight:850;color:#bda2ff}
+.profile-wallet.points .profile-wallet-label{color:#e9c77d}
+.profile-wallet-value{font-size:clamp(18px,5.2vw,24px);line-height:1.15;font-weight:950;letter-spacing:-.7px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.profile-wallet-unit{font-size:10px;color:var(--muted);font-weight:700;margin-left:3px;letter-spacing:0}
+@media(max-width:360px){.profile-wallets{gap:7px}.profile-wallet{padding:11px 9px;min-height:96px}.profile-wallet-label{font-size:8px;letter-spacing:.5px}.profile-wallet-value{font-size:19px}}
 .order{border:1px solid var(--line);background:#171624;border-radius:15px;padding:13px;margin:10px 0}.order-head{display:flex;justify-content:space-between;gap:8px;font-weight:800}.status{font-size:11px;color:#c5a9ff;background:#2a2040;border-radius:20px;padding:5px 8px;white-space:nowrap}.order-meta{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}.promo-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin:15px 0 7px}.promo-row input{min-width:0;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);font-size:14px;text-transform:uppercase}.promo-row button{border:1px solid #6846a0;background:#2b1d43;color:#e4d5ff;border-radius:12px;padding:0 14px;font-weight:800}.promo-message{font-size:12px;color:var(--muted);min-height:17px}.promo-message.success{color:var(--green)}.promo-message.error{color:#ff9292}.discount-line{display:flex;justify-content:space-between;color:var(--green);font-size:13px;margin:8px 0}
 input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-size:13px}.bank-value{font-size:16px;font-weight:850;letter-spacing:.5px;margin:5px 0 12px;word-break:break-word}.field-label{font-size:11px;color:var(--muted)}.success{color:var(--green)}.error{color:#ff9292}.empty{text-align:center;color:var(--muted);padding:24px 10px;font-size:13px}
 @keyframes casePulse{0%{transform:scale(1);filter:brightness(1)}35%{transform:scale(1.035);filter:brightness(1.8)}70%{transform:scale(.985);filter:brightness(1.25)}100%{transform:scale(1);filter:brightness(1)}}
@@ -272,15 +280,16 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <section id="profile" class="hidden">
 <h1>Личный кабинет</h1><p class="sub">Информация о твоём аккаунте DIGITAL AI.</p>
 <div class="card">
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
- <div style="min-width:0;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel)">
-  <div class="eyebrow">💰 ОСНОВНОЙ БАЛАНС</div><div class="price" id="profileBalance">— ₽</div>
+<div class="profile-wallets">
+  <div class="profile-wallet">
+   <div class="profile-wallet-label">💰 ОСНОВНОЙ БАЛАНС</div>
+   <div><span class="profile-wallet-value" id="profileBalance">— ₽</span></div>
+  </div>
+  <div class="profile-wallet points">
+   <div class="profile-wallet-label">⭐ БОНУСНЫЙ БАЛАНС</div>
+   <div><span class="profile-wallet-value" id="loyaltyPoints">0</span><span class="profile-wallet-unit">баллов</span></div>
+  </div>
  </div>
- <div style="min-width:0;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel)">
-  <div class="eyebrow">⭐ БАЛАНС БАЛЛОВ</div><div class="price" id="loyaltyPoints">0</div>
-  <div class="note" id="loyaltyLifetime">Всего заработано: 0 баллов.</div>
- </div>
-</div>
 <div class="section" style="margin-top:16px">💰 Пополнить баланс</div>
  <p class="note">Выбери сумму. Заявка поступит администраторам на проверку; после подтверждения средства будут зачислены на баланс.</p>
  <div id="profileTopupAmounts" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
@@ -620,7 +629,6 @@ async function loadDataInternal(){
         :"До уровня "+loyalty.next_tier+" осталось "+money(Math.max(0,Number(loyalty.next_threshold||0)-Number(loyalty.paid_total||0)))+".";
     }
      $("#loyaltyPoints").textContent=Number(data.loyalty_points||0).toLocaleString("ru-RU")+" баллов";
-     $("#loyaltyLifetime").textContent="Всего заработано: "+Number(data.loyalty_lifetime||0).toLocaleString("ru-RU")+" баллов.";
      const achievements=$("#achievementsList");achievements.replaceChildren();
      const achievementNames={first_order:"Первая покупка",first_review:"Первый отзыв",five_orders:"Постоянный покупатель",ten_orders:"Верный клиент",spent_5000:"Покупки на 5 000 ₽"};
      const achievementRewards={first_order:25,first_review:25,five_orders:50,ten_orders:100,spent_5000:100};
