@@ -572,10 +572,10 @@ async function loadDigitalPass(){
      card.append(top,reward,code);
     }
     const canClaim=unlocked&&(!isPremium||p.premium_unlocked)&&!item.claimed;
-    status.textContent=item.claimed?"Получено":(item.pending?"Отправляем…":(!unlocked?"Нужно "+level+" ур.":(isPremium&&!p.premium_unlocked?"Нужен Premium":"Награда доступна")));
+    status.textContent=item.claimed?"Получено":((item.pending||item.sending)?"Отправляем…":(!unlocked?"Нужно "+level+" ур.":(isPremium&&!p.premium_unlocked?"Нужен Premium":"Награда доступна")));
     const claim=document.createElement("button");claim.className="pass-claim-btn";
-    claim.textContent=item.claimed?"✓ Получено":(item.pending?"Повторить выдачу":"Забрать");
-    claim.disabled=!canClaim&&!item.pending;
+    claim.textContent=item.claimed?"✓ Получено":(item.sending?"Отправляем…":(item.pending?"Повторить выдачу":"Забрать"));
+    claim.disabled=(!canClaim&&!item.pending)||!!item.sending;
     claim.addEventListener("click",async()=>{
      claim.disabled=true;claim.textContent="Выдаём…";
      try{
