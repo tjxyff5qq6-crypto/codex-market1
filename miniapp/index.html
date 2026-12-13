@@ -224,9 +224,10 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
   <button class="secondary" data-topup-amount="1000" style="flex:1 1 28%;margin:0">1 000 ₽</button>
   <button class="secondary" data-topup-amount="2000" style="flex:1 1 28%;margin:0">2 000 ₽</button>
  </div>
- <div style="display:flex;gap:8px;align-items:stretch;margin:10px 0">
-  <input id="customTopupAmount" type="number" min="100" max="1000000" step="1" inputmode="numeric" placeholder="Своя сумма (100–1 000 000 ₽)" style="flex:1;min-width:0;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text)">
-  <button class="cta" id="customTopupButton" style="margin:0;white-space:nowrap">Пополнить</button>
+ <div style="display:flex;flex-direction:column;gap:10px;margin:12px 0">
+  <label for="customTopupAmount" class="note" style="margin:0">Или введи свою сумму:</label>
+  <input id="customTopupAmount" type="number" min="100" max="1000000" step="1" inputmode="numeric" placeholder="Например, 1 500 ₽" aria-label="Своя сумма пополнения" style="display:block;box-sizing:border-box;width:100%;min-width:0;height:56px;background:#11101b;border:1px solid var(--line);border-radius:14px;padding:14px 16px;color:var(--text);font-size:20px;font-weight:700;text-align:center">
+  <button class="cta" id="customTopupButton" style="display:block;width:100%;margin:0;min-height:50px">Пополнить</button>
  </div>
  <div class="note">Бонус зависит от уровня: Bronze x1.2 · Silver x1.6 · Gold x1.7 · Platinum x2. Временный VIP удваивает множитель уровня.</div>
  <div id="profileTopupResult" class="note" aria-live="polite"></div>
