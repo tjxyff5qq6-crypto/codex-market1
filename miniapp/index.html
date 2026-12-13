@@ -20,7 +20,7 @@ h1{font-size:28px;line-height:1.12;margin:0 0 8px;letter-spacing:-.8px}h2{font-s
 .total{display:flex;justify-content:space-between;align-items:center;margin:17px 0 12px;color:var(--muted)}.total strong{font-size:22px;color:var(--text)}
 .cta{width:100%;border:0;border-radius:14px;padding:15px;background:linear-gradient(100deg,#8d55ef,#b276ff);color:white;font-size:15px;font-weight:850;box-shadow:0 8px 24px #8d55ef44}.cta:disabled{opacity:.55}.secondary{width:100%;border:1px solid var(--line);border-radius:13px;padding:13px;background:#1a1927;color:var(--text);font-weight:750;margin-top:9px}
 .note{font-size:12px;line-height:1.5;color:var(--muted);margin:12px 2px 0}.hidden{display:none!important}
-.nav{position:fixed;bottom:0;left:0;right:0;padding:7px max(10px,env(safe-area-inset-left)) calc(7px + env(safe-area-inset-bottom));background:#0d0c14ed;border-top:1px solid #29263a;backdrop-filter:blur(18px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;z-index:5}
+.nav{position:fixed;bottom:0;left:0;right:0;padding:7px max(10px,env(safe-area-inset-left)) calc(7px + env(safe-area-inset-bottom));background:#0d0c14ed;border-top:1px solid #29263a;backdrop-filter:blur(18px);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;z-index:5}
 .nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;min-height:56px;border:1px solid transparent;background:transparent;color:#8e8aa2;padding:5px 1px;font-size:10px;font-weight:750;line-height:1.1;border-radius:12px;overflow:hidden}.nav button.active{background:#241a39;border-color:#49336b;color:#d7c5ff}.nav-icon{font-size:18px;line-height:1}.nav-label{display:block;width:100%;font-size:10px;line-height:1.1;letter-spacing:-.25px;text-align:center;white-space:nowrap}@media(max-width:360px){.nav{gap:3px;padding-left:7px;padding-right:7px}.nav button{min-height:52px}.nav-label{font-size:9px}.nav-icon{font-size:17px}}
 .order{border:1px solid var(--line);background:#171624;border-radius:15px;padding:13px;margin:10px 0}.order-head{display:flex;justify-content:space-between;gap:8px;font-weight:800}.status{font-size:11px;color:#c5a9ff;background:#2a2040;border-radius:20px;padding:5px 8px;white-space:nowrap}.order-meta{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}.promo-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin:15px 0 7px}.promo-row input{min-width:0;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);font-size:14px;text-transform:uppercase}.promo-row button{border:1px solid #6846a0;background:#2b1d43;color:#e4d5ff;border-radius:12px;padding:0 14px;font-weight:800}.promo-message{font-size:12px;color:var(--muted);min-height:17px}.promo-message.success{color:var(--green)}.promo-message.error{color:#ff9292}.discount-line{display:flex;justify-content:space-between;color:var(--green);font-size:13px;margin:8px 0}
 input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-size:13px}.bank-value{font-size:16px;font-weight:850;letter-spacing:.5px;margin:5px 0 12px;word-break:break-word}.field-label{font-size:11px;color:var(--muted)}.success{color:var(--green)}.error{color:#ff9292}.empty{text-align:center;color:var(--muted);padding:24px 10px;font-size:13px}
@@ -313,9 +313,6 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 </section>
 <section id="perks" class="hidden">
 <h1>DIGITAL PASS</h1><p class="sub">Выполняй задания, получай XP и открывай награды в двух линейках сезонного пропуска.</p>
-<div class="card"><div class="eyebrow">⭐ VIP-СТАТУС</div><div class="price" id="vipPerksStatus">Не активен</div><div class="note" id="vipPerksUntil">VIP открывает приоритетную очередь поддержки на срок действия статуса.</div><div class="section">VIP-привилегии</div><div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>✨ Удвоенное начисление бонусных баллов поверх множителя Bronze–Platinum<br>🎁 Доступ к специальным VIP-предложениям.</div></div>
-<div class="card"><div class="eyebrow">💰 БОНУСЫ К ПОПОЛНЕНИЮ</div><div class="section">Множители пополнения баланса</div><div class="order-meta">🥉 Bronze — x1,20<br>🥈 Silver — x1,30<br>🥇 Gold — x1,40<br>💎 Platinum — x1,50<br>👑 Временный VIP — дополнительно +0,15 к множителю.<br><br>VIP-аккаунт не даёт дополнительного бонуса к пополнению.</div></div>
-
 <div class="card" id="digitalPassCard">
 <div class="digital-pass-banner">
  <div class="digital-pass-mark"><span class="digital-pass-mark-icon">✦</span><span>DIGITAL</span><strong>PASS</strong></div>
@@ -361,7 +358,14 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  </div>
 </div>
 <div class="note" id="passMessage">Прогресс и задания сохраняются на сервере.</div>
-</div><div class="card"><div class="eyebrow">🎯 ЗАДАНИЯ И ДОСТИЖЕНИЯ</div><div class="section">Мои достижения</div><div id="achievementsList" class="order-meta">Загрузка достижений…</div><div class="section">Приглашай друзей</div><div class="order-meta" id="refLink">Загрузка…</div><button class="secondary" id="copyRef">Скопировать ссылку</button><div class="note" id="refStats"></div></div>
+</div>
+</section>
+
+<section id="club" class="hidden">
+<h1>DIGITAL AI CLUB</h1><p class="sub">Твоя клубная система: привилегии, баллы, уровни, достижения и награды.</p>
+<div class="card"><div class="eyebrow">⭐ VIP-СТАТУС</div><div class="price" id="vipPerksStatus">Не активен</div><div class="note" id="vipPerksUntil">VIP открывает приоритетную очередь поддержки на срок действия статуса.</div><div class="section">VIP-привилегии</div><div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>✨ Удвоенное начисление бонусных баллов поверх множителя Bronze–Platinum<br>🎁 Доступ к специальным VIP-предложениям.</div></div>
+<div class="card"><div class="eyebrow">💰 БОНУСЫ К ПОПОЛНЕНИЮ</div><div class="section">Множители пополнения баланса</div><div class="order-meta">🥉 Bronze — x1,20<br>🥈 Silver — x1,30<br>🥇 Gold — x1,40<br>💎 Platinum — x1,50<br>👑 Временный VIP — дополнительно +0,15 к множителю.<br><br>VIP-аккаунт не даёт дополнительного бонуса к пополнению.</div></div>
+<div class="card"><div class="eyebrow">🎯 ЗАДАНИЯ И ДОСТИЖЕНИЯ</div><div class="section">Мои достижения</div><div id="achievementsList" class="order-meta">Загрузка достижений…</div><div class="section">Приглашай друзей</div><div class="order-meta" id="refLink">Загрузка…</div><button class="secondary" id="copyRef">Скопировать ссылку</button><div class="note" id="refStats"></div></div>
 <div class="card"><div class="eyebrow">🏆 УРОВЕНЬ ПОКУПАТЕЛЯ</div><div class="price" id="vipTier">🥉 Bronze</div><div class="note" id="vipSpend">Оплачено: —</div><div style="height:9px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="tierProgress" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px;transition:width .25s"></div></div><div class="note" id="tierNext">До следующего уровня: —</div><div class="order-meta" style="margin-top:10px">🥉 Bronze — от 0 ₽ · x1,3<br>🥈 Silver — от 3 000 ₽ · x1,6<br>🥇 Gold — от 7 500 ₽ · x1,7<br>💎 Platinum — от 15 000 ₽ · x2 и приоритетная поддержка</div></div>
 <div class="card"><div class="eyebrow">🎁 МАГАЗИН НАГРАД</div><div class="desc">Все награды заранее известны. Баллы списываются только после подтверждения обмена.</div><div id="clubRewards">
 <div class="order"><div class="name">VIP на 1 день</div><div class="note">Продлевает текущий VIP, если он уже активен.</div><div class="total"><span>Стоимость</span><strong>300 баллов</strong></div><button class="secondary" data-reward="vip_1d">Обменять</button></div>
@@ -391,7 +395,8 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <button class="active" data-page="shop"><span class="nav-icon">🛍</span><span class="nav-label">Магазин</span></button>
 <button data-page="orders"><span class="nav-icon">📦</span><span class="nav-label">Заказы</span></button>
 <button data-page="profile"><span class="nav-icon">👤</span><span class="nav-label">Профиль</span></button>
-<button data-page="perks"><span class="nav-icon">⭐</span><span class="nav-label">DIGITAL PASS</span></button>
+<button data-page="perks"><span class="nav-icon">🎟️</span><span class="nav-label">PASS</span></button>
+<button data-page="club"><span class="nav-icon">🏆</span><span class="nav-label">CLUB</span></button>
 <button data-page="support"><span class="nav-icon">💬</span><span class="nav-label">Поддержка</span></button>
 </nav>
 
@@ -408,7 +413,7 @@ function makeIdempotencyKey(){return window.crypto?.randomUUID?window.crypto.ran
 function updateCheckoutTotal(){const base=Math.max(0,quantity*unitPrice-promoDiscount);let use=method==="balance"?Number($("#pointsToUse")?.value||0):0;if(!Number.isSafeInteger(use)||use<0)use=0;$("#checkoutTotal").textContent=money(Math.max(0,base-use));$("#pointsMessage").textContent=use>0?"Будет списано "+use+" баллов. К оплате останется "+money(Math.max(0,base-use))+".":"Можно списать от 100 баллов при оплате с баланса. 1 балл = 1 ₽."}
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
-  const pages=["shop","checkout","payment","orders","profile","perks","support"];
+  const pages=["shop","checkout","payment","orders","profile","perks","club","support"];
   if(!pages.includes(page))page="shop";
   activePage=page;
   // Не даём Telegram сворачивать Mini App при вертикальной прокрутке DIGITAL PASS.
@@ -419,7 +424,7 @@ function show(page){
   }catch(e){console.warn("Не удалось переключить вертикальные свайпы Telegram:",e);}
   pages.forEach(id=>{const section=$("#"+id);if(section)section.classList.toggle("hidden",id!==page);});
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
-  if(["orders","profile","perks","support"].includes(page))loadData(false);
+  if(["orders","profile","perks","club","support"].includes(page))loadData(false);
   if(page==="perks")loadDigitalPass();
 }
 async function api(path,options={}){
@@ -957,7 +962,7 @@ $("#profileTopupAmounts").addEventListener("click",async(event)=>{
 });
 $("#customTopupButton").addEventListener("click",()=>createBalanceTopup(Number($("#customTopupAmount").value)));
 $("#profileOrders").addEventListener("click",()=>show("orders"));
-$("#profileVipDetails").addEventListener("click",()=>show("perks"));
+$("#profileVipDetails").addEventListener("click",()=>show("club"));
 $("#readAllNotifications").addEventListener("click",async()=>{
  const btn=$("#readAllNotifications");btn.disabled=true;
  try{await api("/miniapp/notifications/read",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData})});await loadData(true);}
