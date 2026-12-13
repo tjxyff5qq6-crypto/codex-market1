@@ -6022,6 +6022,35 @@ async def miniapp_balance_topup_api(request):
         "recipient_name": TOPUP_RECIPIENT_NAME
     })
 
+async def miniapp_balance_topup_cancel_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    try:
+        transaction_id = int(data.get("transaction_id"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_transaction_id"}, status=400)
+    if transaction_id <= 0:
+        return web.json_response({"ok": False, "error": "invalid_transaction_id"}, status=400)
+    async with pool.acquire() as conn:
+        cancelled = await conn.fetchrow("""
+            UPDATE balance_transactions
+            SET status='cancelled'
+            WHERE id=$1 AND user_id=$2
+              AND transaction_type='deposit' AND status='pending'
+            RETURNING id
+        """, transaction_id, user_id)
+    if not cancelled:
+        return web.json_response({"ok": False, "error": "topup_not_pending"}, status=409)
+    return web.json_response({"ok": True, "transaction_id": int(cancelled["id"]), "status": "cancelled"})
+
+
 async def miniapp_balance_topup_status_api(request):
     user_id = validate_telegram_init_data(request.query.get("initData", ""))
     if user_id is None:
@@ -8060,6 +8089,7 @@ app.router.add_post("/miniapp/support", miniapp_support_api)
 app.router.add_get("/miniapp/support/chat", miniapp_support_chat_api)
 app.router.add_post("/miniapp/tokens/import", miniapp_tokens_import_api)
 app.router.add_post("/miniapp/balance/topup", miniapp_balance_topup_api)
+app.router.add_post("/miniapp/balance/topup/cancel", miniapp_balance_topup_cancel_api)
 app.router.add_get("/miniapp/balance/topup/status", miniapp_balance_topup_status_api)
 app.router.add_post("/miniapp/balance/topup/receipt", miniapp_balance_topup_receipt_api)
 app.router.add_post("/miniapp/admin/balance-credit", miniapp_admin_balance_credit_api)
