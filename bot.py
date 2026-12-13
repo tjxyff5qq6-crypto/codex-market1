@@ -229,23 +229,7 @@ def main_keyboard():
             web_app=WebAppInfo(url=f"{PUBLIC_URL}/app")
         )],
         [InlineKeyboardButton(
-            text="👤 Личный кабинет",
-            callback_data="profile"
-        )],
-        [InlineKeyboardButton(
-            text="🛍 Каталог товаров",
-            callback_data="catalog"
-        )],
-        [InlineKeyboardButton(
-            text="📦 Мои заказы",
-            callback_data="orders"
-        )],
-        [InlineKeyboardButton(
-            text="⭐ Отзывы покупателей",
-            callback_data="public_reviews"
-        )],
-        [InlineKeyboardButton(
-            text="💬 Поддержка",
+            text="💬 Связаться с поддержкой",
             callback_data="support"
         )],
         [InlineKeyboardButton(
