@@ -56,6 +56,19 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 #perks{touch-action:pan-y;overscroll-behavior-y:contain}
 #perks .pass-track-scroll{touch-action:pan-x;overscroll-behavior-x:contain}
 
+.pass-tasks-toggle{margin:0 0 10px;padding:10px 13px;font-size:12px}
+.pass-tasks-panel{border:1px solid var(--line);border-radius:14px;background:#151421;padding:11px;margin:0 0 12px}
+.pass-task-group+.pass-task-group{margin-top:11px;padding-top:10px;border-top:1px solid var(--line)}
+.pass-task-group-title{font-size:11px;font-weight:850;margin-bottom:6px}
+.pass-task-list{display:grid;gap:5px}
+.pass-task-item{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:9px;background:#201e2c;font-size:11px;line-height:1.35}
+.premium-task-group .pass-task-item{background:#292319}
+.pass-task-copy{min-width:0}
+.pass-task-name{font-weight:750}
+.pass-task-desc{color:var(--muted);font-size:10px;margin-top:2px}
+.pass-task-xp{flex:0 0 auto;color:#cbb5f5;font-weight:850;font-size:10px;white-space:nowrap}
+.premium-task-group .pass-task-xp{color:#f0cf8b}
+.pass-task-footnote{font-size:10px;color:var(--muted);line-height:1.45;margin-top:9px}
 /* DIGITAL PASS — две игровые горизонтальные дорожки */
 .pass-tracks-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:18px}
 .pass-track-hint{font-size:10px;color:var(--muted)}
@@ -296,11 +309,21 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="total"><span>Уровень</span><strong id="passLevel">— / 30</strong></div>
 <div class="note" id="passXpText">Загрузка прогресса…</div>
 <div style="height:10px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="passXpBar" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px"></div></div>
-<div class="section">Задания</div>
-<div id="passTasks" class="order-meta">Загрузка заданий…</div>
 <div class="pass-tracks-heading">
  <div class="section">Линейки наград</div>
  <div class="pass-track-hint">Листай уровни по горизонтали →</div>
+</div>
+<button class="secondary pass-tasks-toggle" id="passTasksToggle" type="button" aria-expanded="false">📋 Открыть задания</button>
+<div class="pass-tasks-panel hidden" id="passTasksPanel">
+ <div class="pass-task-group free-task-group">
+  <div class="pass-task-group-title">🆓 Задания FREE PASS</div>
+  <div id="passFreeTasks" class="pass-task-list"><div class="pass-track-loading">Загрузка заданий…</div></div>
+ </div>
+ <div class="pass-task-group premium-task-group">
+  <div class="pass-task-group-title">👑 Задания PREMIUM PASS</div>
+  <div id="passPremiumTasks" class="pass-task-list"><div class="pass-track-loading">Загрузка заданий…</div></div>
+ </div>
+ <div class="pass-task-footnote">Прогресс заданий общий: полученный XP повышает уровень и открывает соответствующие уровни обеих линеек. Награды PREMIUM доступны после покупки пропуска.</div>
 </div>
 <div class="pass-track-block free-track">
  <div class="pass-track-title"><span>🆓 FREE PASS</span><small>Бесплатная линейка</small></div>
@@ -394,9 +417,10 @@ async function api(path,options={}){
   return result;
 }
 async function loadDigitalPass(){
- const tasks=$("#passTasks"),message=$("#passMessage");
- if(!tasks||!message)return;
- tasks.textContent="Загружаем пропуск…";
+ const freeTasks=$("#passFreeTasks"),premiumTasks=$("#passPremiumTasks"),message=$("#passMessage");
+ if(!freeTasks||!premiumTasks||!message)return;
+ freeTasks.textContent="Загружаем задания…";
+ premiumTasks.textContent="Загружаем задания…";
  try{
   const data=await api("/miniapp/pass");
   const p=data.progress||{},season=data.season||{};
@@ -404,14 +428,21 @@ async function loadDigitalPass(){
   $("#passLevel").textContent=Number(p.level||1)+" / "+Number(data.max_level||30);
   $("#passXpText").textContent=Number(p.xp||0)+" XP · "+(Number(p.level||1)>=30?"Максимальный уровень":Number(p.level_xp||0)+" / 100 XP до следующего уровня");
   $("#passXpBar").style.width=Math.min(100,Number(p.level_xp||0))+"%";
-  tasks.replaceChildren();
-  (data.tasks||[]).forEach(task=>{
-   const item=document.createElement("div");item.className="order";
-   const title=document.createElement("div");title.className="name";title.textContent=(task.done?"✓ ":"○ ")+task.title;
-   const desc=document.createElement("div");desc.className="note";desc.textContent=task.description;
-   const xp=document.createElement("div");xp.className="total";xp.textContent="Награда: "+task.xp+" XP";
-   item.append(title,desc,xp);tasks.append(item);
-  });
+  const renderTasks=(root,isPremium)=>{
+   root.replaceChildren();
+   (data.tasks||[]).forEach(task=>{
+    const item=document.createElement("div");item.className="pass-task-item";
+    const copy=document.createElement("div");copy.className="pass-task-copy";
+    const title=document.createElement("div");title.className="pass-task-name";title.textContent=(task.done?"✓ ":"○ ")+task.title;
+    const desc=document.createElement("div");desc.className="pass-task-desc";desc.textContent=task.description;
+    copy.append(title,desc);
+    const xp=document.createElement("div");xp.className="pass-task-xp";xp.textContent="+"+task.xp+" XP";
+    item.append(copy,xp);root.append(item);
+   });
+   if(!root.childElementCount){const empty=document.createElement("div");empty.className="pass-task-desc";empty.textContent="Заданий пока нет.";root.append(empty);}
+  };
+  renderTasks(freeTasks,false);
+  renderTasks(premiumTasks,true);
   $("#passPremiumStatus").textContent=p.premium_unlocked?"⭐ Premium Pass активирован до конца сезона.":"Откроет вторую линейку на весь сезон, включая уже достигнутые уровни.";
   $("#passPremiumTrackLabel").textContent=p.premium_unlocked?"Премиум открыт":"Доступ после покупки · 399 ₽";
   $("#passPremiumButton").textContent=p.premium_unlocked?"Premium активен":"Открыть за 399 ₽";
@@ -439,8 +470,16 @@ async function loadDigitalPass(){
   renderTrack("passFreeTrack",false);
   renderTrack("passPremiumTrack",true);
   message.textContent=p.daily_claimed?"Ежедневное задание выполнено — XP начислены.":"Открой Mini App завтра, чтобы получить ежедневные XP.";
- }catch(e){tasks.textContent="Не удалось загрузить задания: "+e.message;message.textContent="Попробуй обновить страницу.";}
+ }catch(e){freeTasks.textContent="Не удалось загрузить задания: "+e.message;premiumTasks.textContent="Не удалось загрузить задания: "+e.message;message.textContent="Попробуй обновить страницу.";}
 }
+const passTasksToggle=$("#passTasksToggle");
+passTasksToggle?.addEventListener("click",()=>{
+ const panel=$("#passTasksPanel");
+ const opening=panel.classList.contains("hidden");
+ panel.classList.toggle("hidden",!opening);
+ passTasksToggle.setAttribute("aria-expanded",opening?"true":"false");
+ passTasksToggle.textContent=opening?"📋 Скрыть задания":"📋 Открыть задания";
+});
 let cachedOrders=[],activeOrderFilter="all";
 const orderStatusClass={"Новый":"status-new","Оплачен":"status-paid","В обработке":"status-processing","Готов":"status-ready","Выполнен":"status-done","Отменён":"status-cancelled"};
 function renderOrders(){
