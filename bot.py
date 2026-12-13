@@ -125,7 +125,45 @@ async def fulfill_paid_order(order_id: int):
                 "SELECT id, user_id, product_key, product_name, quantity, total_amount, paid_at, status "
                 "FROM store_orders WHERE id=$1 FOR UPDATE", order_id
             )
-            if not order or not order['paid_at'] or order['product_key'] != 'codex':
+            if not order or not order['paid_at']:
+                return False
+            if order['product_key'] == 'vip_7d':
+                await conn.execute(
+                    "INSERT INTO user_profiles(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING",
+                    int(order['user_id'])
+                )
+                activation = await conn.fetchval("""
+                    INSERT INTO vip_order_activations(order_id, user_id, vip_until)
+                    VALUES($1, $2, NOW() + INTERVAL '7 days')
+                    ON CONFLICT(order_id) DO NOTHING
+                    RETURNING order_id
+                """, order_id, int(order['user_id']))
+                if activation:
+                    vip_until = await conn.fetchval("""
+                        UPDATE user_profiles
+                        SET vip_until=GREATEST(COALESCE(vip_until,NOW()),NOW()) + INTERVAL '7 days'
+                        WHERE user_id=$1 RETURNING vip_until
+                    """, int(order['user_id']))
+                    await conn.execute(
+                        "UPDATE vip_order_activations SET vip_until=$2 WHERE order_id=$1",
+                        order_id, vip_until
+                    )
+                    await conn.execute("""
+                        UPDATE store_orders SET status='done',
+                            delivery_note='VIP-аккаунт активирован на 7 дней',
+                            updated_at=NOW() WHERE id=$1
+                    """, order_id)
+                    await conn.execute("""
+                        INSERT INTO store_order_status_history(order_id,status)
+                        VALUES($1,'done')
+                    """, order_id)
+                    await conn.execute("""
+                        INSERT INTO user_notifications(user_id,title,body)
+                        VALUES($1,'👑 VIP-аккаунт активирован',$2)
+                    """, int(order['user_id']),
+                        f"VIP-аккаунт активирован до {vip_until:%d.%m.%Y %H:%M UTC}.")
+                return True
+            if order['product_key'] != 'codex':
                 return False
             existing = await conn.fetchrow(
                 "SELECT delivery_status FROM order_deliveries WHERE order_id=$1", order_id
@@ -1058,6 +1096,14 @@ async def init_db():
         ADMIN_IDS.clear()
         ADMIN_IDS.update(int(row["user_id"]) for row in stored_admin_ids)
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS vip_order_activations (
+                order_id BIGINT PRIMARY KEY REFERENCES store_orders(id),
+                user_id BIGINT NOT NULL,
+                activated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                vip_until TIMESTAMPTZ NOT NULL
+            )
+        """)
         await conn.execute("""
             INSERT INTO product_inventory (product_key, stock)
             VALUES ('codex', 10000)
@@ -4522,7 +4568,7 @@ async def miniapp_data_api(request):
             FROM support_tickets WHERE user_id=$1 ORDER BY id DESC LIMIT 5
         """, user_id)
         rows = await conn.fetch("""
-            SELECT id, product_name, quantity, total_amount, subtotal_amount,
+            SELECT id, product_key, product_name, quantity, total_amount, subtotal_amount,
                    discount_amount, promo_code, status, payment_method, paid_at,
                    created_at, receipt_file_id,
                    EXISTS(SELECT 1 FROM reviews r WHERE r.order_id=store_orders.id) AS has_review,
@@ -4553,7 +4599,7 @@ async def miniapp_data_api(request):
         ),
         "has_review": bool(row["has_review"]),
         "refund_status": row["refund_status"],
-        "can_refund": bool(row["paid_at"] and row["payment_method"] in ("balance", "bank")
+        "can_refund": bool(row["product_key"] != "vip_7d" and row["paid_at"] and row["payment_method"] in ("balance", "bank")
                            and row["refund_status"] not in ("pending", "approved", "refunded"))
     } for row in rows]
 
@@ -5053,6 +5099,103 @@ async def miniapp_order_api(request):
             "card": "XXXX XXXX XXXX XXXX",
             "recipient": "IVAN IVANOV"
         }
+    })
+
+
+async def miniapp_vip_order_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    method = data.get("method")
+    idempotency_key = data.get("idempotency_key")
+    if method not in ("balance", "bank") or not isinstance(idempotency_key, str) or not 16 <= len(idempotency_key) <= 80:
+        return web.json_response({"ok": False, "error": "invalid_order"}, status=400)
+
+    order_id = None
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+                str(user_id), idempotency_key
+            )
+            existing = await conn.fetchrow("""
+                SELECT o.id,o.payment_method
+                FROM miniapp_idempotency_keys k
+                JOIN store_orders o ON o.id=k.order_id
+                WHERE k.user_id=$1 AND k.idempotency_key=$2
+            """, user_id, idempotency_key)
+            if existing:
+                order_id = int(existing["id"])
+                method = existing["payment_method"]
+            else:
+                await conn.execute(
+                    "INSERT INTO user_profiles(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING",
+                    user_id
+                )
+                if method == "balance":
+                    await conn.execute(
+                        "INSERT INTO user_balances(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING",
+                        user_id
+                    )
+                    new_balance = await conn.fetchval("""
+                        UPDATE user_balances SET balance=balance-350,updated_at=NOW()
+                        WHERE user_id=$1 AND balance>=350 RETURNING balance
+                    """, user_id)
+                    if new_balance is None:
+                        available = await conn.fetchval(
+                            "SELECT balance FROM user_balances WHERE user_id=$1", user_id
+                        )
+                        return web.json_response({
+                            "ok": False, "error": "insufficient_balance",
+                            "balance": int(available or 0), "total": 350
+                        }, status=409)
+                order_id = await conn.fetchval("""
+                    INSERT INTO store_orders(
+                        user_id,product_key,product_name,status,payment_method,
+                        paid_at,quantity,subtotal_amount,discount_amount,total_amount
+                    )
+                    VALUES($1,'vip_7d','VIP-аккаунт на 7 дней',
+                           'new',$2,CASE WHEN $2='balance' THEN NOW() ELSE NULL END,
+                           1,350,0,350)
+                    RETURNING id
+                """, user_id, method)
+                await conn.execute("""
+                    INSERT INTO miniapp_idempotency_keys(user_id,idempotency_key,order_id)
+                    VALUES($1,$2,$3)
+                """, user_id, idempotency_key, order_id)
+                await conn.execute("""
+                    INSERT INTO store_order_status_history(order_id,status)
+                    VALUES($1,'new')
+                """, order_id)
+                if method == "balance":
+                    await conn.execute("""
+                        INSERT INTO balance_transactions(
+                            user_id,amount,transaction_type,status,description,completed_at
+                        )
+                        VALUES($1,350,'purchase','completed',$2,NOW())
+                    """, user_id, f"Покупка VIP-аккаунта по заказу №{order_id}")
+
+    if method == "balance":
+        await fulfill_paid_order(int(order_id))
+        await notify_admins(
+            f"👑 ПОКУПКА VIP-АККАУНТА\nЗаказ №{order_id}\nПокупатель: {user_id}\nСумма: 350 ₽\nОплата: внутренний баланс"
+        )
+        await audit_admin_action(user_id, "vip_purchase_balance", f"order_id={order_id}; days=7; amount=350")
+        balance_now = await pool.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", user_id)
+        return web.json_response({
+            "ok": True, "method": "balance", "order_id": int(order_id),
+            "balance": int(balance_now or 0), "total": 350
+        })
+    return web.json_response({
+        "ok": True, "method": "bank", "order_id": int(order_id),
+        "subtotal": 350, "discount": 0, "total": 350,
+        "bank": {"name": "АЛЬФА БАНК", "card": "XXXX XXXX XXXX XXXX", "recipient": "IVAN IVANOV"}
     })
 
 
@@ -6442,10 +6585,10 @@ async def miniapp_refund_request_api(request):
     async with pool.acquire() as conn:
         async with conn.transaction():
             order = await conn.fetchrow("""
-                SELECT id, user_id, product_name, total_amount, payment_method, paid_at
+                SELECT id, user_id, product_key, product_name, total_amount, payment_method, paid_at
                 FROM store_orders WHERE id=$1 AND user_id=$2 FOR UPDATE
             """, order_id, user_id)
-            if not order or not order["paid_at"] or order["payment_method"] not in ("balance", "bank"):
+            if not order or not order["paid_at"] or order["payment_method"] not in ("balance", "bank") or order["product_key"] == "vip_7d":
                 return web.json_response({"ok": False, "error": "order_not_eligible"}, status=409)
             existing = await conn.fetchrow("""
                 SELECT id, status FROM refund_requests
@@ -7160,6 +7303,7 @@ app.router.add_post("/miniapp/admin/offers", miniapp_admin_offer_create_api)
 app.router.add_post("/miniapp/admin/offers/toggle", miniapp_admin_offer_toggle_api)
 app.router.add_post("/miniapp/promo", miniapp_promo_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
+app.router.add_post("/miniapp/vip/order", miniapp_vip_order_api)
 app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
 app.router.add_post("/miniapp/support", miniapp_support_api)
 app.router.add_get("/miniapp/support/chat", miniapp_support_chat_api)
