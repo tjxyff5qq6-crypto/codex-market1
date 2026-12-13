@@ -75,6 +75,16 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="total"><span>Итого к оплате</span><strong id="total">750 ₽</strong></div>
 <button class="cta" id="continue">Перейти к оплате</button>
 </div>
+<div class="card" id="vipShopCard">
+ <div class="product-art"><div class="logo">VIP</div></div>
+ <div class="eyebrow">ACCOUNT BENEFITS</div>
+ <div class="name">👑 VIP-аккаунт на 7 дней</div>
+ <div class="desc">Отдельная VIP-отметка в личном кабинете, приоритетная поддержка и удвоенное начисление бонусных баллов поверх твоего уровня Bronze–Platinum.</div>
+ <div class="price-row"><div><div class="muted">Стоимость</div><div class="price">350 ₽</div></div><div class="pill">7 дней</div></div>
+ <button class="cta" id="buyVipBalance">💳 Купить за 350 ₽ с баланса</button>
+ <button class="secondary" id="buyVipBank">🏦 Оплатить переводом</button>
+ <div class="note" id="vipPurchaseMessage">Если VIP уже активен, новые 7 дней добавятся к текущему сроку.</div>
+</div>
 <p class="note">Оплата с внутреннего баланса или банковским переводом. Все заказы сохраняются в личном кабинете.</p>
 </div>
 <div id="shopReviewsPane" class="hidden"><div class="card"><div class="eyebrow">ОТЗЫВЫ ПОКУПАТЕЛЕЙ</div><div class="name">Мнение клиентов DIGITAL AI</div><div id="shopReviewsList" class="order-meta">Загрузка отзывов…</div></div></div>
@@ -235,7 +245,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="eyebrow">⭐ VIP-СТАТУС</div><div class="price" id="vipPerksStatus">Не активен</div>
 <div class="note" id="vipPerksUntil">VIP открывает приоритетную очередь поддержки на срок действия статуса.</div>
 <div class="section">VIP-привилегии</div>
-<div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>✨ Удвоенное начисление бонусных баллов: 2 балла за каждые 100 ₽<br>🎁 Доступ к специальным VIP-предложениям.</div>
+<div class="order-meta">⭐ Отдельная VIP-отметка в профиле<br>⚡ Приоритетная очередь обращений в поддержку<br>✨ Удвоенное начисление бонусных баллов поверх множителя Bronze–Platinum<br>🎁 Доступ к специальным VIP-предложениям.</div>
 </div>
 <div class="card">
 <div class="eyebrow">⭐ БОНУСНЫЙ СЧЁТ</div>
@@ -444,7 +454,7 @@ async function loadDataInternal(){
      $("#profileVipBadge").style.color=vipActive?"#f0d28a":"#d7c5ff";
      $("#profileVipUntil").textContent=vipActive
        ?"VIP действует до "+new Date(data.vip_until).toLocaleString("ru-RU")+". Приоритетная поддержка включена."
-       :"VIP не активен. Получить VIP можно в кейсе DIGITAL AI PREMIUM.";
+       :"VIP не активен. Купить VIP-аккаунт на 7 дней можно в магазине за 350 ₽.";
      $("#profileVipCard").style.borderColor=vipActive?"#b58a43":"#6846a0";
     if(data.loyalty){
       const loyalty=data.loyalty;
@@ -621,6 +631,33 @@ document.querySelectorAll(".method").forEach(b=>b.addEventListener("click",()=>{
   updateCheckoutTotal();
   $("#confirm").textContent=method==="balance"?"Подтвердить и оплатить":"Создать заказ";
 }));
+async function purchaseVip(method){
+ const buttons=[$("#buyVipBalance"),$("#buyVipBank")];buttons.forEach(button=>button.disabled=true);
+ $("#vipPurchaseMessage").textContent="Оформляем VIP-заказ…";
+ try{
+  const result=await api("/miniapp/vip/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,method,idempotency_key:makeIdempotencyKey()})});
+  currentOrder=result.order_id;
+  if(result.method==="balance"){
+   balance=Number(result.balance||0);$("#profileBalance").textContent=money(balance);
+   $("#vipPurchaseMessage").textContent="✓ Оплата прошла. VIP активирован на 7 дней.";
+   tg?.HapticFeedback?.notificationOccurred("success");
+   alert("VIP-аккаунт активирован на 7 дней! Заказ №"+result.order_id);
+   await loadData(true);show("profile");
+  }else{
+   $("#bankName").textContent=result.bank.name;$("#bankCard").textContent=result.bank.card;$("#bankRecipient").textContent=result.bank.recipient;
+   $("#bankOrder").textContent="#"+result.order_id;$("#bankTotal").textContent=money(result.total);
+   $("#receiptMessage").textContent="Заказ VIP-аккаунта. После перевода загрузи чек.";
+   show("payment");
+  }
+ }catch(e){
+  $("#vipPurchaseMessage").textContent=e.message==="insufficient_balance"
+   ?"Недостаточно средств на балансе. Доступно: "+money(e.balance||balance)+". Нужно 350 ₽."
+   :"Не удалось оформить покупку: "+e.message;
+  alert($("#vipPurchaseMessage").textContent);
+ }finally{buttons.forEach(button=>button.disabled=false);}
+}
+$("#buyVipBalance").addEventListener("click",()=>purchaseVip("balance"));
+$("#buyVipBank").addEventListener("click",()=>purchaseVip("bank"));
 $("#continue").addEventListener("click",async()=>{
   checkoutIdempotencyKey=makeIdempotencyKey();
   method="balance";document.querySelectorAll(".method").forEach(x=>x.classList.toggle("active",x.dataset.method==="balance"));
