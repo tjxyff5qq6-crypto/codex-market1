@@ -430,7 +430,6 @@ async function loadDigitalPass(){
   const data=await api("/miniapp/pass");
   const p=data.progress||{},season=data.season||{};
   $("#passSeasonDates").textContent="Сезон: "+new Date(season.starts_at).toLocaleDateString("ru-RU")+" — "+new Date(season.ends_at).toLocaleDateString("ru-RU");
-  $("#passLevel").textContent=Number(p.level||1)+" / "+Number(data.max_level||30);
   $("#passXpText").textContent=Number(p.xp||0)+" XP · "+(Number(p.level||1)>=30?"Максимальный уровень":Number(p.level_xp||0)+" / 100 XP до следующего уровня");
   $("#passXpBar").style.width=Math.min(100,Number(p.level_xp||0))+"%";
   const renderTasks=(root,isPremium)=>{
