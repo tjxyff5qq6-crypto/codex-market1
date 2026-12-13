@@ -497,7 +497,8 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
  box-sizing:border-box!important;
  top:max(10px,env(safe-area-inset-top))!important;
  bottom:max(10px,env(safe-area-inset-bottom))!important;
- height:auto!important;
+ height:calc(100dvh - max(10px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)))!important;
+ min-height:0!important;
  max-height:none!important;
  transform:translateX(-50%)!important;
  overflow-x:hidden!important;
