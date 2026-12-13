@@ -1501,6 +1501,15 @@ setInterval(()=>{if(activePage==="shop"&&!$("#shopAdminPane").classList.contains
 setInterval(()=>{if(activePage==="shop"&&!$("#shopAdminPane").classList.contains("hidden")&&!$("#adminTopupsPane").classList.contains("hidden"))loadAdminTopups(true);},10000);
 
 
+/* Закрытие экранной клавиатуры при нажатии вне полей ввода */
+document.addEventListener("pointerdown",event=>{
+ const active=document.activeElement;
+ if(!active||!active.matches("input,textarea,select,[contenteditable='true']"))return;
+ const target=event.target;
+ if(target instanceof Element&&target.closest("input,textarea,select,[contenteditable='true']"))return;
+ active.blur();
+},true);
+
 loadData(true);
 </script>
 </body>
