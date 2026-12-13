@@ -4574,7 +4574,8 @@ async def miniapp_data_api(request):
         """)
         case_rows = await conn.fetch("""
             SELECT case_type, reward_label, reward_amount, order_id, created_at
-            FROM case_openings WHERE user_id=$1 ORDER BY id DESC LIMIT 20
+            FROM case_openings WHERE user_id=$1 AND case_type='daily'
+            ORDER BY id DESC LIMIT 20
         """, user_id)
         club_redemption_rows = await conn.fetch("""
             SELECT reward_label, points_spent, promo_code, vip_until, created_at
