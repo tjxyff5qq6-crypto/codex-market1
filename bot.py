@@ -5393,6 +5393,38 @@ async def miniapp_admin_system_api(request):
         return web.json_response({"ok":False,"service":"degraded","database":"unavailable"},status=503)
 
 
+async def miniapp_admin_clear_errors_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            deleted = await conn.fetchval("""
+                WITH removed AS (
+                    DELETE FROM system_health_events
+                    WHERE status IN ('error', 'failed', 'critical')
+                    RETURNING id
+                )
+                SELECT COUNT(*) FROM removed
+            """)
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1, 'clear_error_log', $2)",
+                admin_id, f"Удалено записей журнала ошибок: {int(deleted or 0)}"
+            )
+
+    return web.json_response({"ok": True, "deleted": int(deleted or 0)})
+
+
 async def miniapp_admin_settings_api(request):
     try:data=await request.json()
     except Exception:return web.json_response({"ok":False,"error":"invalid_json"},status=400)
@@ -5800,6 +5832,7 @@ app.router.add_get("/health", health_check)
 app.router.add_get("/miniapp/data", miniapp_data_api)
 app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
 app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
+app.router.add_post("/miniapp/admin/system/clear-errors", miniapp_admin_clear_errors_api)
 app.router.add_post("/miniapp/admin/settings", miniapp_admin_settings_api)
 app.router.add_post("/miniapp/reviews", miniapp_review_submit_api)
 app.router.add_get("/miniapp/admin/users", miniapp_admin_users_api)
