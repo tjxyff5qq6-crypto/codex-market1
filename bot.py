@@ -40,7 +40,6 @@ OWNER_ADMIN_ID = int(_ADMIN_ID_VALUES[0]) if _ADMIN_ID_VALUES else None
 ADMIN_IDS = {int(x) for x in _ADMIN_ID_VALUES}
 WEBHOOK_SECRET = os.environ["WEBHOOK_SECRET"]
 PUBLIC_URL = os.environ["PUBLIC_URL"].rstrip("/")
-PR_CHANNEL_ID = os.getenv("PR_CHANNEL_ID", "@DIGITAL_AI77").strip() or "@DIGITAL_AI77"
 PORT = int(os.getenv("PORT", "10000"))
 TOPUP_CARD_NUMBER = os.getenv("TOPUP_CARD_NUMBER", "").strip()
 TOPUP_RECIPIENT_NAME = os.getenv("TOPUP_RECIPIENT_NAME", "").strip()
@@ -60,7 +59,6 @@ PROCESS_STARTED_AT = time.time()
 LAST_CPU_SAMPLE = None
 EVENT_LOOP_LAG_MS = 0.0
 PERFORMANCE_MONITOR_TASK = None
-PR_SCHEDULER_TASK = None
 
 
 def read_process_memory_mb():
@@ -1684,142 +1682,19 @@ async def notify_admins(text, reply_markup=None):
             logging.exception("Ошибка уведомления администратора")
 
 
-@dp.my_chat_member()
-async def pr_bot_added_to_group(event: ChatMemberUpdated):
-    """Detect a bot invitation; register as pending until a group admin opts in."""
-    try:
-        chat = event.chat
-        new_status = event.new_chat_member.status
-        if chat.type not in ("group", "supergroup"):
-            return
-        if new_status in ("left", "kicked"):
-            if pool:
-                async with pool.acquire() as conn:
-                    await conn.execute("""
-                        UPDATE pr_chat_targets
-                        SET is_active=FALSE, permission_confirmed=FALSE, updated_at=NOW()
-                        WHERE chat_id=$1
-                    """, chat.id)
-            return
-        if new_status not in ("member", "administrator", "creator", "restricted"):
-            return
-
-        inviter_id = event.from_user.id if event.from_user else None
-        inviter_is_admin = False
-        if inviter_id:
-            try:
-                inviter_member = await bot.get_chat_member(chat.id, inviter_id)
-                inviter_is_admin = inviter_member.status in ("administrator", "creator")
-            except Exception:
-                logging.info("PR group invitation: could not verify inviter for chat_id=%s", chat.id)
-
-        title = (chat.title or chat.username or str(chat.id))[:200]
-        async with pool.acquire() as conn:
-            await conn.execute("""
-                INSERT INTO pr_chat_targets(chat_id,title,username,chat_type,is_active,
-                    permission_confirmed,added_by)
-                VALUES($1,$2,$3,$4,FALSE,FALSE,$5)
-                ON CONFLICT(chat_id) DO UPDATE SET
-                    title=EXCLUDED.title, username=EXCLUDED.username,
-                    chat_type=EXCLUDED.chat_type, updated_at=NOW()
-            """, chat.id, title, chat.username, str(chat.type), inviter_id or 0)
-
-        if inviter_is_admin:
-            await bot.send_message(
-                chat.id,
-                "👋 DIGITAL AI PR MACHINE подключён. Чтобы разрешить рекламные публикации в этой группе, администратор должен отправить /enable_pr_ads. До подтверждения публикаций не будет."
-            )
-        else:
-            logging.info("PR bot added to group pending admin consent: chat_id=%s", chat.id)
-    except Exception:
-        logging.exception("PR bot membership update handler failed")
-
-
-@dp.message(Command("enable_pr_ads"))
-async def pr_enable_ads_in_group(message: Message):
-    if message.chat.type not in ("group", "supergroup"):
-        await message.answer("Эту команду нужно отправить в группе, где разрешена реклама.")
-        return
-    try:
-        member = await bot.get_chat_member(message.chat.id, message.from_user.id)
-    except Exception:
-        await message.answer("Не удалось проверить права администратора.")
-        return
-    if member.status not in ("administrator", "creator"):
-        await message.answer("Включить рекламные публикации может только администратор группы.")
-        return
-    bot_member = await bot.get_chat_member(message.chat.id, (await bot.get_me()).id)
-    if bot_member.status not in ("member", "administrator", "creator"):
-        await message.answer("Сначала добавьте бота в группу и разрешите ему отправлять сообщения.")
-        return
-    title = (message.chat.title or message.chat.username or str(message.chat.id))[:200]
-    async with pool.acquire() as conn:
-        await conn.execute("""
-            INSERT INTO pr_chat_targets(chat_id,title,username,chat_type,is_active,
-                permission_confirmed,added_by)
-            VALUES($1,$2,$3,$4,TRUE,TRUE,$5)
-            ON CONFLICT(chat_id) DO UPDATE SET
-                title=EXCLUDED.title, username=EXCLUDED.username,
-                chat_type=EXCLUDED.chat_type, is_active=TRUE,
-                permission_confirmed=TRUE, added_by=EXCLUDED.added_by,
-                updated_at=NOW()
-        """, message.chat.id, title, message.chat.username, str(message.chat.type), message.from_user.id)
-    await message.answer("✅ Рекламные публикации DIGITAL AI разрешены администратором. Группа подключена к PR MACHINE. Отключить: /disable_pr_ads")
-
-
-@dp.message(Command("disable_pr_ads"))
-async def pr_disable_ads_in_group(message: Message):
-    if message.chat.type not in ("group", "supergroup"):
-        await message.answer("Эту команду нужно отправить в группе.")
-        return
-    try:
-        member = await bot.get_chat_member(message.chat.id, message.from_user.id)
-    except Exception:
-        await message.answer("Не удалось проверить права администратора.")
-        return
-    if member.status not in ("administrator", "creator"):
-        await message.answer("Отключить рекламные публикации может только администратор группы.")
-        return
-    async with pool.acquire() as conn:
-        await conn.execute("""
-            UPDATE pr_chat_targets
-            SET is_active=FALSE, permission_confirmed=FALSE, updated_at=NOW()
-            WHERE chat_id=$1
-        """, message.chat.id)
-    await message.answer("Публикации DIGITAL AI в этой группе отключены.")
-
-
 @dp.message(CommandStart())
 async def start(message: Message):
     await clear_user_state(message.from_user.id)
     await save_telegram_user(message.from_user.id, message.from_user.username, message.from_user.first_name, message.from_user.last_name)
     parts = (message.text or "").split(maxsplit=1)
     referrer_id = None
-    pr_tracking_code = None
     if len(parts) == 2 and parts[1].startswith("ref_"):
         try:
             referrer_id = int(parts[1][4:])
         except ValueError:
             referrer_id = None
-    elif len(parts) == 2 and parts[1].startswith("pr_"):
-        pr_tracking_code = parts[1][3:32]
     async with pool.acquire() as conn:
         await conn.execute("INSERT INTO user_profiles (user_id, referred_by) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING", message.from_user.id, referrer_id if referrer_id and referrer_id != message.from_user.id else None)
-        if pr_tracking_code:
-            campaign_id = await conn.fetchval(
-                "SELECT id FROM pr_campaigns WHERE tracking_code=$1 AND status IN ('scheduled','publishing','published')",
-                pr_tracking_code
-            )
-            if campaign_id:
-                visit = await conn.fetchval("""
-                    INSERT INTO pr_campaign_visits(campaign_id,user_id)
-                    VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING campaign_id
-                """, campaign_id, message.from_user.id)
-                if visit:
-                    await conn.execute(
-                        "UPDATE pr_campaigns SET starts=starts+1, updated_at=NOW() WHERE id=$1",
-                        campaign_id
-                    )
     async with pool.acquire() as conn:
         welcome = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key = $1", "welcome_text")
     welcome = welcome or "Добро пожаловать!"
@@ -6695,424 +6570,6 @@ async def miniapp_admin_broadcast_status_api(request):
     })
 
 
-async def run_pr_scheduler():
-    """Publish scheduled PR campaigns to the own channel and explicitly approved chats."""
-    while True:
-        try:
-            async with pool.acquire() as conn:
-                due = await conn.fetchrow("""
-                    UPDATE pr_campaigns
-                    SET status='publishing', updated_at=NOW()
-                    WHERE id=(
-                        SELECT id FROM pr_campaigns
-                        WHERE status='scheduled' AND scheduled_at<=NOW()
-                        ORDER BY scheduled_at,id
-                        LIMIT 1
-                        FOR UPDATE SKIP LOCKED
-                    )
-                    RETURNING id,title,message,tracking_code
-                """)
-            if not due:
-                await asyncio.sleep(15)
-                continue
-            try:
-                post_text = (
-                    f"{due['title']}\n\n{due['message']}\n\n"
-                    f"🔗 Открыть DIGITAL AI: {PUBLIC_URL}/pr/{due['tracking_code']}"
-                )
-                channel_sent = await bot.send_message(
-                    PR_CHANNEL_ID, post_text, disable_web_page_preview=False
-                )
-                async with pool.acquire() as conn:
-                    targets = await conn.fetch("""
-                        SELECT chat_id,title FROM pr_chat_targets
-                        WHERE is_active=TRUE AND permission_confirmed=TRUE
-                        ORDER BY created_at,chat_id
-                        LIMIT 200
-                    """)
-                sent_count = 0
-                failed_count = 0
-                for target in targets:
-                    async with pool.acquire() as conn:
-                        claimed = await conn.fetchval("""
-                            INSERT INTO pr_chat_deliveries(campaign_id,chat_id,status)
-                            VALUES($1,$2,'sending')
-                            ON CONFLICT(campaign_id,chat_id) DO NOTHING
-                            RETURNING chat_id
-                        """, due["id"], target["chat_id"])
-                    if not claimed:
-                        continue
-                    try:
-                        delivered = await bot.send_message(
-                            int(target["chat_id"]), post_text,
-                            disable_web_page_preview=False
-                        )
-                        async with pool.acquire() as conn:
-                            await conn.execute("""
-                                UPDATE pr_chat_deliveries
-                                SET status='sent',telegram_message_id=$3,error=NULL,updated_at=NOW()
-                                WHERE campaign_id=$1 AND chat_id=$2
-                            """, due["id"], target["chat_id"], delivered.message_id)
-                        sent_count += 1
-                    except Exception as chat_exc:
-                        async with pool.acquire() as conn:
-                            await conn.execute("""
-                                UPDATE pr_chat_deliveries
-                                SET status='failed',error=$3,updated_at=NOW()
-                                WHERE campaign_id=$1 AND chat_id=$2
-                            """, due["id"], target["chat_id"], str(chat_exc)[:400])
-                        failed_count += 1
-                        logging.warning(
-                            "PR campaign %s failed for chat %s: %s",
-                            due["id"], target["chat_id"], str(chat_exc)[:300]
-                        )
-                    await asyncio.sleep(1.2)
-                summary = f"Чаты: успешно {sent_count}, ошибок {failed_count}"
-                async with pool.acquire() as conn:
-                    await conn.execute("""
-                        UPDATE pr_campaigns
-                        SET status='published', published_at=NOW(),
-                            telegram_message_id=$2, last_error=$3, updated_at=NOW()
-                        WHERE id=$1 AND status='publishing'
-                    """, due["id"], channel_sent.message_id, summary if failed_count else None)
-                logging.info(
-                    "PR campaign %s published to channel and %s approved chats (%s failed)",
-                    due["id"], sent_count, failed_count
-                )
-            except Exception as exc:
-                logging.exception("PR campaign %s publication failed", due["id"])
-                async with pool.acquire() as conn:
-                    await conn.execute("""
-                        UPDATE pr_campaigns
-                        SET status='failed', last_error=$2, updated_at=NOW()
-                        WHERE id=$1 AND status='publishing'
-                    """, due["id"], str(exc)[:500])
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logging.exception("PR scheduler loop failed")
-            await asyncio.sleep(15)
-
-
-async def pr_campaign_redirect(request):
-    code = request.match_info.get("code", "")[:32]
-    async with pool.acquire() as conn:
-        campaign = await conn.fetchrow("""
-            UPDATE pr_campaigns SET clicks=clicks+1, updated_at=NOW()
-            WHERE tracking_code=$1 AND status IN ('scheduled','publishing','published')
-            RETURNING tracking_code
-        """, code)
-    if not campaign or not BOT_USERNAME:
-        raise web.HTTPNotFound(text="Campaign link not found")
-    raise web.HTTPFound(location=f"https://t.me/{BOT_USERNAME}?start=pr_{campaign['tracking_code']}")
-
-
-async def miniapp_admin_pr_api(request):
-    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
-    if admin_id is None:
-        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
-    if admin_id not in ADMIN_IDS:
-        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
-    async with pool.acquire() as conn:
-        rows = await conn.fetch("""
-            SELECT id,title,message,status,scheduled_at,published_at,
-                   tracking_code,clicks,starts,last_error,created_at,
-                   (SELECT COUNT(*) FROM pr_chat_deliveries d
-                    WHERE d.campaign_id=pr_campaigns.id AND d.status='sent') AS chat_sent,
-                   (SELECT COUNT(*) FROM pr_chat_deliveries d
-                    WHERE d.campaign_id=pr_campaigns.id AND d.status='failed') AS chat_failed
-            FROM pr_campaigns
-            WHERE admin_id=$1
-            ORDER BY created_at DESC
-            LIMIT 50
-        """, admin_id)
-    return web.json_response({"ok": True, "channel": PR_CHANNEL_ID, "campaigns": [
-        {
-            "id": int(row["id"]), "title": row["title"], "message": row["message"],
-            "status": row["status"],
-            "scheduled_at": row["scheduled_at"].isoformat() if row["scheduled_at"] else None,
-            "published_at": row["published_at"].isoformat() if row["published_at"] else None,
-            "tracking_code": row["tracking_code"],
-            "tracking_url": f"{PUBLIC_URL}/pr/{row['tracking_code']}",
-            "clicks": int(row["clicks"]), "starts": int(row["starts"]),
-            "chat_sent": int(row["chat_sent"]), "chat_failed": int(row["chat_failed"]),
-            "last_error": row["last_error"],
-            "created_at": row["created_at"].isoformat() if row["created_at"] else None
-        } for row in rows
-    ]})
-
-
-async def miniapp_admin_pr_discover_api(request):
-    """Search a public, read-only Telegram directory; never auto-join or auto-post."""
-    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
-    if admin_id is None:
-        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
-    if admin_id not in ADMIN_IDS:
-        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
-
-    # Telediscover documents an anonymous, read-only public directory API.
-    # Each search returns up to eight listings; no account or API key is required.
-    queries = [
-        "взаимный пиар",
-        "взаимная реклама",
-        "взаимопиар",
-        "реклама продвижение",
-        "mutual promotion",
-        "telegram advertising",
-    ]
-    found = {}
-    diagnostics = []
-    timeout = aiohttp.ClientTimeout(total=30, connect=8)
-    headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; DIGITAL-AI-PR-Machine/1.0)",
-        "Accept": "application/json",
-    }
-    try:
-        async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
-            for query in queries:
-                stat = {"query": query, "http_status": None, "received": 0, "accepted": 0, "error": None}
-                url = "https://telediscover.com/api/v1/search/" + quote(query, safe="")
-                try:
-                    async with session.get(url, allow_redirects=True) as response:
-                        stat["http_status"] = response.status
-                        if response.status == 404:
-                            diagnostics.append(stat)
-                            continue
-                        if response.status != 200:
-                            stat["error"] = "HTTP " + str(response.status)
-                            diagnostics.append(stat)
-                            if response.status == 429:
-                                break
-                            continue
-                        payload = await response.json(content_type=None)
-                    if not isinstance(payload, list):
-                        stat["error"] = "Unexpected JSON format"
-                        diagnostics.append(stat)
-                        continue
-                    stat["received"] = len(payload)
-                    for item in payload:
-                        if not isinstance(item, dict):
-                            continue
-                        username = str(item.get("username") or "").strip().lstrip("@")
-                        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
-                            continue
-                        # The discovery feature is specifically for group chats,
-                        # not broadcast channels. The directory marks these as supergroup.
-                        if item.get("type") != "supergroup":
-                            continue
-                        language = str(item.get("language") or "").strip().lower()
-                        if language and language not in ("ru", "rus", "russian", "русский"):
-                            continue
-                        key = username.lower()
-                        if key in found:
-                            continue
-                        name = str(item.get("name") or item.get("clean_name") or username)
-                        description = str(item.get("short_description") or "")
-                        category = str(item.get("category") or "")
-                        members = item.get("total_members")
-                        member_text = ""
-                        if isinstance(members, (int, float)) and members >= 0:
-                            member_text = " · участников: " + str(int(members))
-                        found[key] = {
-                            "username": username,
-                            "url": "https://t.me/" + username,
-                            "source": "Telediscover · " + (category or "публичный каталог"),
-                            "description": (name + (" · " + description if description else "") + member_text)[:360]
-                        }
-                        stat["accepted"] += 1
-                        if len(found) >= 60:
-                            break
-                except Exception as source_exc:
-                    stat["error"] = str(source_exc)[:220]
-                    logging.warning("PR discovery query %r failed: %s", query, stat["error"])
-                diagnostics.append(stat)
-                if len(found) >= 60:
-                    break
-    except Exception as exc:
-        logging.exception("PR discovery request failed")
-        return web.json_response({"ok": False, "error": "discovery_unavailable",
-            "detail": str(exc)[:220]}, status=502)
-
-    candidates = list(found.values())[:60]
-    return web.json_response({
-        "ok": True,
-        "source_count": len(diagnostics),
-        "count": len(candidates),
-        "candidates": candidates,
-        "diagnostics": diagnostics,
-        "notice": "Это публичные кандидаты из каталога, а не подтверждённые рекламные площадки. Проверь правила и получи согласие администратора."
-    })
-
-
-async def miniapp_admin_pr_chats_api(request):
-    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
-    if admin_id is None:
-        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
-    if admin_id not in ADMIN_IDS:
-        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
-    async with pool.acquire() as conn:
-        rows = await conn.fetch("""
-            SELECT chat_id,title,username,chat_type,is_active,permission_confirmed,created_at
-            FROM pr_chat_targets ORDER BY created_at DESC LIMIT 300
-        """)
-        stats = await conn.fetchrow("""
-            SELECT COUNT(*) AS total,
-                   COUNT(*) FILTER (WHERE is_active AND permission_confirmed) AS active
-            FROM pr_chat_targets
-        """)
-    return web.json_response({"ok": True, "total": int(stats["total"]),
-        "active": int(stats["active"]), "chats": [{
-            "chat_id": int(row["chat_id"]), "title": row["title"],
-            "username": row["username"], "chat_type": row["chat_type"],
-            "is_active": bool(row["is_active"]),
-            "permission_confirmed": bool(row["permission_confirmed"]),
-            "created_at": row["created_at"].isoformat() if row["created_at"] else None
-        } for row in rows]})
-
-
-async def miniapp_admin_pr_chats_manage_api(request):
-    try:
-        data = await request.json()
-    except Exception:
-        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
-    if not isinstance(data, dict):
-        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
-    admin_id = validate_telegram_init_data(data.get("initData"))
-    if admin_id is None:
-        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
-    if admin_id not in ADMIN_IDS:
-        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
-
-    action = data.get("action")
-    if action == "add":
-        chat_ref = str(data.get("chat_ref", "")).strip()
-        if "t.me/" in chat_ref:
-            public_part = chat_ref.split("t.me/", 1)[1].split("?", 1)[0].strip("/")
-            if public_part.startswith("+") or public_part.startswith("joinchat/"):
-                return web.json_response({"ok": False, "error": "invite_link_not_supported_add_bot_first"}, status=400)
-            chat_ref = "@" + public_part.split("/", 1)[0].lstrip("@")
-        if not chat_ref or len(chat_ref) > 100:
-            return web.json_response({"ok": False, "error": "chat_reference_required"}, status=400)
-        if data.get("permission_confirmed") is not True:
-            return web.json_response({"ok": False, "error": "permission_confirmation_required"}, status=400)
-        try:
-            chat = await bot.get_chat(chat_ref)
-            me = await bot.get_me()
-            member = await bot.get_chat_member(chat.id, me.id)
-        except Exception as exc:
-            return web.json_response({"ok": False, "error": "chat_check_failed",
-                "detail": str(exc)[:250]}, status=400)
-        chat_type = chat.type.value if hasattr(chat.type, "value") else str(chat.type)
-        if chat_type == "channel":
-            # In broadcast channels Telegram requires the bot to be an admin
-            # with the explicit right to publish messages.
-            if member.status not in ("administrator", "creator"):
-                return web.json_response({"ok": False, "error": "bot_must_be_channel_admin"}, status=400)
-            if not getattr(member, "can_post_messages", False):
-                return web.json_response({"ok": False, "error": "channel_post_permission_required"}, status=400)
-        else:
-            # In groups/supergroups a bot may post as an ordinary member.
-            # It only needs to be present and not restricted from sending messages.
-            if member.status == "left" or member.status == "kicked":
-                return web.json_response({"ok": False, "error": "bot_must_be_added_to_group"}, status=400)
-            if member.status == "restricted" and not getattr(member, "can_send_messages", False):
-                return web.json_response({"ok": False, "error": "bot_cannot_send_messages"}, status=400)
-            if member.status not in ("member", "administrator", "creator", "restricted"):
-                return web.json_response({"ok": False, "error": "bot_must_be_added_to_group"}, status=400)
-        title = (chat.title or chat.username or str(chat.id))[:200]
-        username = chat.username
-        async with pool.acquire() as conn:
-            await conn.execute("""
-                INSERT INTO pr_chat_targets(chat_id,title,username,chat_type,is_active,
-                    permission_confirmed,added_by)
-                VALUES($1,$2,$3,$4,TRUE,TRUE,$5)
-                ON CONFLICT(chat_id) DO UPDATE SET
-                    title=EXCLUDED.title,username=EXCLUDED.username,chat_type=EXCLUDED.chat_type,
-                    is_active=TRUE,permission_confirmed=TRUE,added_by=EXCLUDED.added_by,
-                    updated_at=NOW()
-            """, chat.id, title, username, chat_type, admin_id)
-        return web.json_response({"ok": True, "chat_id": int(chat.id), "title": title})
-
-    if action in ("toggle", "delete"):
-        try:
-            chat_id = int(data.get("chat_id", 0))
-        except (TypeError, ValueError):
-            return web.json_response({"ok": False, "error": "invalid_chat_id"}, status=400)
-        async with pool.acquire() as conn:
-            if action == "delete":
-                changed = await conn.fetchval(
-                    "DELETE FROM pr_chat_targets WHERE chat_id=$1 RETURNING chat_id", chat_id
-                )
-            else:
-                changed = await conn.fetchval("""
-                    UPDATE pr_chat_targets SET is_active=NOT is_active,updated_at=NOW()
-                    WHERE chat_id=$1 RETURNING chat_id
-                """, chat_id)
-        if not changed:
-            return web.json_response({"ok": False, "error": "chat_not_found"}, status=404)
-        return web.json_response({"ok": True, "chat_id": int(changed)})
-    return web.json_response({"ok": False, "error": "invalid_action"}, status=400)
-
-
-async def miniapp_admin_pr_manage_api(request):
-    try:
-        data = await request.json()
-    except Exception:
-        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
-    if not isinstance(data, dict):
-        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
-    admin_id = validate_telegram_init_data(data.get("initData"))
-    if admin_id is None:
-        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
-    if admin_id not in ADMIN_IDS:
-        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
-
-    action = data.get("action")
-    if action == "create":
-        title = data.get("title")
-        message_text = data.get("message")
-        scheduled_raw = data.get("scheduled_at")
-        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 100:
-            return web.json_response({"ok": False, "error": "title_required_max_100"}, status=400)
-        if not isinstance(message_text, str) or not message_text.strip() or len(message_text.strip()) > 3000:
-            return web.json_response({"ok": False, "error": "message_required_max_3000"}, status=400)
-        if not isinstance(scheduled_raw, str):
-            return web.json_response({"ok": False, "error": "scheduled_at_required"}, status=400)
-        try:
-            scheduled_at = datetime.fromisoformat(scheduled_raw.replace("Z", "+00:00"))
-            if scheduled_at.tzinfo is None:
-                raise ValueError("timezone_required")
-            scheduled_at = scheduled_at.astimezone(timezone.utc)
-        except (TypeError, ValueError):
-            return web.json_response({"ok": False, "error": "invalid_scheduled_at"}, status=400)
-        now = datetime.now(timezone.utc)
-        if scheduled_at < now - timedelta(minutes=1) or scheduled_at > now + timedelta(days=90):
-            return web.json_response({"ok": False, "error": "schedule_must_be_within_90_days"}, status=400)
-        code = secrets.token_urlsafe(8).replace("-", "").replace("_", "")[:10].lower()
-        async with pool.acquire() as conn:
-            campaign_id = await conn.fetchval("""
-                INSERT INTO pr_campaigns(admin_id,title,message,tracking_code,status,scheduled_at)
-                VALUES($1,$2,$3,$4,'scheduled',$5) RETURNING id
-            """, admin_id, title.strip(), message_text.strip(), code, scheduled_at)
-        return web.json_response({"ok": True, "campaign_id": int(campaign_id)})
-
-    if action == "cancel":
-        try:
-            campaign_id = int(data.get("campaign_id", 0))
-        except (TypeError, ValueError):
-            return web.json_response({"ok": False, "error": "invalid_campaign_id"}, status=400)
-        async with pool.acquire() as conn:
-            changed = await conn.fetchval("""
-                UPDATE pr_campaigns SET status='cancelled',updated_at=NOW()
-                WHERE id=$1 AND admin_id=$2 AND status='scheduled' RETURNING id
-            """, campaign_id, admin_id)
-        if not changed:
-            return web.json_response({"ok": False, "error": "campaign_not_cancellable"}, status=409)
-        return web.json_response({"ok": True, "campaign_id": int(changed)})
-
-    return web.json_response({"ok": False, "error": "invalid_action"}, status=400)
-
-
 async def miniapp_support_api(request):
     try:
         data = await request.json()
@@ -8663,7 +8120,7 @@ async def health_check(request):
 
 
 async def on_startup(app):
-    global BOT_USERNAME, PERFORMANCE_MONITOR_TASK, PR_SCHEDULER_TASK
+    global BOT_USERNAME, PERFORMANCE_MONITOR_TASK
     startup_started = time.monotonic()
     logging.info("STARTUP: начало запуска приложения")
 
@@ -8674,7 +8131,6 @@ async def on_startup(app):
                  time.monotonic() - startup_started)
 
     PERFORMANCE_MONITOR_TASK = asyncio.create_task(monitor_event_loop())
-    PR_SCHEDULER_TASK = asyncio.create_task(run_pr_scheduler())
 
     stage_started = time.monotonic()
     me = await bot.get_me()
@@ -8707,14 +8163,7 @@ async def on_startup(app):
 
 
 async def on_shutdown(app):
-    global PERFORMANCE_MONITOR_TASK, PR_SCHEDULER_TASK
-    if PR_SCHEDULER_TASK is not None:
-        PR_SCHEDULER_TASK.cancel()
-        try:
-            await PR_SCHEDULER_TASK
-        except asyncio.CancelledError:
-            pass
-        PR_SCHEDULER_TASK = None
+    global PERFORMANCE_MONITOR_TASK
     if PERFORMANCE_MONITOR_TASK is not None:
         PERFORMANCE_MONITOR_TASK.cancel()
         try:
@@ -8817,12 +8266,6 @@ app.router.add_get("/miniapp/pass", miniapp_pass_api)
 app.router.add_post("/miniapp/pass/reward/claim", miniapp_pass_reward_claim_api)
 app.router.add_post("/miniapp/pass/premium/purchase", miniapp_pass_premium_purchase_api)
 app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
-app.router.add_get("/miniapp/admin/pr", miniapp_admin_pr_api)
-app.router.add_post("/miniapp/admin/pr/manage", miniapp_admin_pr_manage_api)
-app.router.add_get("/miniapp/admin/pr/discover", miniapp_admin_pr_discover_api)
-app.router.add_get("/miniapp/admin/pr/chats", miniapp_admin_pr_chats_api)
-app.router.add_post("/miniapp/admin/pr/chats/manage", miniapp_admin_pr_chats_manage_api)
-app.router.add_get("/pr/{code}", pr_campaign_redirect)
 app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
 app.router.add_get("/miniapp/admin/audit-log", miniapp_admin_audit_log_api)
 app.router.add_post("/miniapp/admin/system/clear-errors", miniapp_admin_clear_errors_api)
