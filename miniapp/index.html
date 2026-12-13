@@ -69,6 +69,10 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .pass-task-xp{flex:0 0 auto;color:#cbb5f5;font-weight:850;font-size:10px;white-space:nowrap}
 .premium-task-group .pass-task-xp{color:#f0cf8b}
 .pass-task-footnote{font-size:10px;color:var(--muted);line-height:1.45;margin-top:9px}
+.pass-progress-between{margin:13px 3px 14px;padding:11px 13px;border:1px solid #51445f;border-radius:12px;background:linear-gradient(90deg,#211b30,#25202d);text-align:center}
+.pass-progress-between #passXpText{margin:0 0 9px;font-size:11px;text-align:center}
+.pass-progress-bar{height:9px;background:#292638;border-radius:99px;overflow:hidden}
+.pass-progress-bar>div{height:100%;width:0;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px;transition:width .25s}
 /* DIGITAL PASS — две игровые горизонтальные дорожки */
 .pass-tracks-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:18px}
 .pass-track-hint{font-size:10px;color:var(--muted)}
@@ -306,9 +310,6 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <div class="eyebrow">🎟️ СЕЗОННЫЙ ПРОПУСК</div>
 <h2 style="margin:6px 0">DIGITAL PASS</h2>
 <div class="note" id="passSeasonDates">Загрузка сезона…</div>
-<div class="total"><span>Уровень</span><strong id="passLevel">— / 30</strong></div>
-<div class="note" id="passXpText">Загрузка прогресса…</div>
-<div style="height:10px;background:#292638;border-radius:99px;overflow:hidden;margin:12px 0"><div id="passXpBar" style="height:100%;width:0%;background:linear-gradient(90deg,#8d72bd,#e2c17b);border-radius:99px"></div></div>
 <div class="pass-tracks-heading">
  <div class="section">Линейки наград</div>
  <div class="pass-track-hint">Листай уровни по горизонтали →</div>
@@ -330,6 +331,10 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <div class="pass-track-scroll" id="passFreeTrack" aria-label="Линейка FREE PASS">
   <div class="pass-track-loading">Загружаем уровни…</div>
  </div>
+</div>
+<div class="pass-progress-between">
+ <div class="note" id="passXpText">Загрузка прогресса…</div>
+ <div class="pass-progress-bar"><div id="passXpBar"></div></div>
 </div>
 <div class="pass-track-block premium-track">
  <div class="pass-track-title"><span>👑 PREMIUM PASS</span><small id="passPremiumTrackLabel">Дополнительные награды</small></div>
