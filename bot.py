@@ -3930,6 +3930,11 @@ async def handle_text(message: Message):
                             ticket_id, user_id, text_value.strip()
                         )
                         await conn.execute("UPDATE support_tickets SET updated_at=NOW() WHERE id=$1", ticket_id)
+                        await conn.execute(
+                            "INSERT INTO user_notifications(user_id, title, body) VALUES($1, $2, $3)",
+                            target_user, "💬 Новый ответ поддержки",
+                            f"Получен ответ по обращению №{ticket_id}. Открой поддержку в Mini App, чтобы прочитать сообщение."
+                        )
                 await bot.send_message(
                     target_user,
                     f"💬 Ответ поддержки:\n\n{text_value}"
@@ -5949,6 +5954,12 @@ async def miniapp_admin_customer_manage_api(request):
                         """, target_id, points_change,
                              "Изменение бонусных баллов администратором")
                     new_points = points_value
+                    if points_change:
+                        await conn.execute(
+                            "INSERT INTO user_notifications(user_id, title, body) VALUES($1, $2, $3)",
+                            target_id, "⭐ Изменены бонусные баллы",
+                            f"Администратор обновил количество бонусных баллов. Текущий баланс: {points_value}."
+                        )
                 if vip_days is not None:
                     await conn.execute("""
                         INSERT INTO user_profiles(user_id)
@@ -5961,6 +5972,22 @@ async def miniapp_admin_customer_manage_api(request):
                         WHERE user_id=$1
                         RETURNING vip_until
                     """, target_id, vip_days)
+                    vip_text = (
+                        "VIP-статус отключён."
+                        if vip_until is None
+                        else f"VIP активен до {vip_until.strftime('%d.%m.%Y %H:%M')} UTC."
+                    )
+                    await conn.execute(
+                        "INSERT INTO user_notifications(user_id, title, body) VALUES($1, $2, $3)",
+                        target_id, "⭐ Обновлён VIP-статус", vip_text
+                    )
+                if balance_delta:
+                    await conn.execute(
+                        "INSERT INTO user_notifications(user_id, title, body) VALUES($1, $2, $3)",
+                        target_id, "💰 Изменён баланс",
+                        ("Баланс изменён на " + ("+" if balance_delta > 0 else "") +
+                         f"{balance_delta} ₽. Текущий баланс: {int(new_balance)} ₽.")
+                    )
                 await conn.execute(
                     "INSERT INTO admin_audit_log(admin_id,action,details) VALUES($1,'customer_edited',$2)",
                     int(admin_id),
