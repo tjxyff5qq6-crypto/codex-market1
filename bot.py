@@ -5677,11 +5677,7 @@ async def miniapp_order_api(request):
         "discount": discount,
         "total": total_amount,
         "promo_code": promo_code,
-        "bank": {
-            "name": "АЛЬФА БАНК",
-            "card": "XXXX XXXX XXXX XXXX",
-            "recipient": "IVAN IVANOV"
-        }
+        "bank": bank_details
     })
 
 
