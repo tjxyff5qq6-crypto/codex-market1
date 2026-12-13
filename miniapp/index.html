@@ -663,7 +663,36 @@ function renderTopupPayment(result){
   if(selected.size>5*1024*1024){status.textContent="Файл больше 5 МБ.";return;}
   const form=new FormData();form.append("transaction_id",String(result.transaction_id));form.append("file",selected);
   upload.disabled=true;status.textContent="Отправляем чек администраторам…";
-  try{await api("/miniapp/balance/topup/receipt",{method:"POST",body:form});status.textContent="✓ Чек отправлен администраторам. Ожидай проверки.";file.disabled=true;upload.textContent="Чек отправлен";}
+  try{
+   await api("/miniapp/balance/topup/receipt",{method:"POST",body:form});
+   status.textContent="✓ Чек отправлен администраторам. Ожидай проверки — статус обновится автоматически.";
+   file.disabled=true;upload.textContent="Чек отправлен";
+   const transactionId=Number(result.transaction_id);
+   const checkStatus=async()=>{
+    try{
+     const current=await api("/miniapp/balance/topup/status?transaction_id="+transactionId);
+     if(current.status==="completed"){
+      root.replaceChildren();
+      root.className="note success";
+      root.textContent="✓ Пополнение №"+transactionId+" подтверждено. Зачислено "+money(current.amount)+" ₽.";
+      $("#profileBalance").textContent=money(current.balance);
+      $("#profileTopupAmounts").querySelectorAll("button").forEach(item=>item.disabled=false);
+      await loadData(true);
+      return;
+     }
+     if(current.status==="rejected"){
+      root.replaceChildren();
+      root.className="note error";
+      root.textContent="Заявка №"+transactionId+" отклонена администратором. Если считаешь это ошибкой, обратись в поддержку.";
+      $("#profileTopupAmounts").querySelectorAll("button").forEach(item=>item.disabled=false);
+      await loadData(true);
+      return;
+     }
+     setTimeout(checkStatus,5000);
+    }catch(e){setTimeout(checkStatus,8000);}
+   };
+   setTimeout(checkStatus,5000);
+  }
   catch(e){status.textContent="Не удалось отправить чек: "+e.message;upload.disabled=false;}
  });
  root.append(file,upload,status);
