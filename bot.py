@@ -6489,7 +6489,8 @@ async def miniapp_admin_refund_action_api(request):
     async with pool.acquire() as conn:
         async with conn.transaction():
             rr = await conn.fetchrow("""
-                SELECT rr.id,rr.order_id,rr.user_id,rr.status,o.total_amount,o.payment_method
+                SELECT rr.id,rr.order_id,rr.user_id,rr.status,o.total_amount,o.payment_method,
+                       o.points_redeemed
                 FROM refund_requests rr JOIN store_orders o ON o.id=rr.order_id
                 WHERE rr.id=$1 FOR UPDATE OF rr
             """, request_id)
@@ -6522,6 +6523,19 @@ async def miniapp_admin_refund_action_api(request):
                             (user_id,amount,transaction_type,status,description,completed_at)
                         VALUES($1,$2,'refund','completed',$3,NOW())
                     """, rr["user_id"], amount, f"Возврат по заказу №{rr['order_id']}")
+                    points_back = int(rr["points_redeemed"] or 0)
+                    if points_back:
+                        await conn.execute("""
+                            INSERT INTO loyalty_accounts(user_id,points,lifetime_earned)
+                            VALUES($1,$2,0)
+                            ON CONFLICT(user_id) DO UPDATE
+                            SET points=loyalty_accounts.points+EXCLUDED.points,
+                                updated_at=NOW()
+                        """, rr["user_id"], points_back)
+                        await conn.execute("""
+                            INSERT INTO loyalty_transactions(user_id,points,transaction_type,description)
+                            VALUES($1,$2,'admin',$3)
+                        """, rr["user_id"], points_back, f"Возврат баллов за заказ №{rr['order_id']}")
                     await conn.execute("""
                         UPDATE refund_requests SET status='refunded',admin_id=$2,
                             admin_comment=$3,updated_at=NOW(),refunded_at=NOW()
@@ -6545,6 +6559,19 @@ async def miniapp_admin_refund_action_api(request):
             else:
                 if rr["status"] != "approved" or rr["payment_method"] != "bank":
                     return web.json_response({"ok": False, "error": "refund_not_ready_for_completion"}, status=409)
+                points_back = int(rr["points_redeemed"] or 0)
+                if points_back:
+                    await conn.execute("""
+                        INSERT INTO loyalty_accounts(user_id,points,lifetime_earned)
+                        VALUES($1,$2,0)
+                        ON CONFLICT(user_id) DO UPDATE
+                        SET points=loyalty_accounts.points+EXCLUDED.points,
+                            updated_at=NOW()
+                    """, rr["user_id"], points_back)
+                    await conn.execute("""
+                        INSERT INTO loyalty_transactions(user_id,points,transaction_type,description)
+                        VALUES($1,$2,'admin',$3)
+                    """, rr["user_id"], points_back, f"Возврат баллов за заказ №{rr['order_id']}")
                 await conn.execute("""
                     UPDATE refund_requests SET status='refunded',admin_id=$2,
                         admin_comment=CASE WHEN $3='' THEN admin_comment ELSE $3 END,
