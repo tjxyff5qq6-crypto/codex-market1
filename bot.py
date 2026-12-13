@@ -1163,6 +1163,10 @@ async def init_db():
             )
         """)
         await conn.execute("""
+            UPDATE digital_pass_seasons SET is_active=FALSE
+            WHERE is_active=TRUE AND ends_at<=NOW()
+        """)
+        await conn.execute("""
             INSERT INTO digital_pass_seasons(title, starts_at, ends_at, is_active)
             SELECT 'DIGITAL PASS', NOW(), NOW() + INTERVAL '30 days', TRUE
             WHERE NOT EXISTS (
@@ -1171,8 +1175,16 @@ async def init_db():
             )
         """)
         await conn.execute("""
-            UPDATE digital_pass_seasons SET is_active=FALSE
-            WHERE is_active=TRUE AND ends_at<=NOW()
+            CREATE TABLE IF NOT EXISTS digital_pass_event_claims (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                season_id BIGINT NOT NULL REFERENCES digital_pass_seasons(id),
+                source_type TEXT NOT NULL CHECK (source_type IN ('order','referral')),
+                source_id BIGINT NOT NULL,
+                xp INTEGER NOT NULL,
+                claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(user_id, season_id, source_type, source_id)
+            )
         """)
 
         # Эти операции должны выполняться при каждом запуске, а не только при миграции.
@@ -4629,6 +4641,40 @@ async def miniapp_pass_api(request):
                         SET xp=xp+$3, updated_at=NOW()
                         WHERE user_id=$1 AND season_id=$2
                     """, user_id, season_id, int(daily_xp))
+
+                # За каждый новый завершённый заказ и подтверждённое приглашение XP выдаются один раз.
+                order_rows = await conn.fetch("""
+                    SELECT id FROM store_orders
+                    WHERE user_id=$1 AND status='done' AND paid_at >= $2
+                """, user_id, season["starts_at"])
+                referral_rows = await conn.fetch("""
+                    SELECT user_id FROM user_profiles
+                    WHERE referred_by=$1 AND referral_rewarded=TRUE
+                      AND created_at >= $2
+                """, user_id, season["starts_at"])
+                event_xp = 0
+                for source_type, rows, xp_reward, id_field in (
+                    ("order", order_rows, 100, "id"),
+                    ("referral", referral_rows, 150, "user_id")
+                ):
+                    for source_row in rows:
+                        awarded = await conn.fetchval("""
+                            INSERT INTO digital_pass_event_claims
+                                (user_id, season_id, source_type, source_id, xp)
+                            VALUES($1, $2, $3, $4, $5)
+                            ON CONFLICT(user_id, season_id, source_type, source_id)
+                            DO NOTHING
+                            RETURNING xp
+                        """, user_id, season_id, source_type,
+                            int(source_row[id_field]), xp_reward)
+                        if awarded:
+                            event_xp += int(awarded)
+                if event_xp:
+                    await conn.execute("""
+                        UPDATE digital_pass_progress
+                        SET xp=xp+$3, updated_at=NOW()
+                        WHERE user_id=$1 AND season_id=$2
+                    """, user_id, season_id, event_xp)
 
                 progress = await conn.fetchrow("""
                     SELECT xp, premium_unlocked
