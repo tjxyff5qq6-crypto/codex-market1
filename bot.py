@@ -4029,7 +4029,7 @@ async def handle_digital_product_pdf_upload(message: Message):
     user_id = message.from_user.id
     caption = (message.caption or "").strip().split()
     if user_id not in ADMIN_IDS or len(caption) != 2 or caption[0].lower() not in ("/setpdf", "setpdf"):
-        return
+        raise SkipHandler
     product_key = caption[1].lower()
     if product_key not in DIGITAL_PRODUCTS:
         await message.answer("Неизвестный товар. Ключи: prompt_starter, codex_master, ai_ultimate.")
