@@ -6566,7 +6566,7 @@ async def run_pr_scheduler():
                         LIMIT 1
                         FOR UPDATE SKIP LOCKED
                     )
-                    RETURNING id,title,message
+                    RETURNING id,title,message,tracking_code
                 """)
             if not due:
                 await asyncio.sleep(15)
@@ -6574,7 +6574,7 @@ async def run_pr_scheduler():
             try:
                 sent = await bot.send_message(
                     PR_CHANNEL_ID,
-                    f"{due['title']}\n\n{due['message']}",
+                    f"{due['title']}\n\n{due['message']}\n\n🔗 Открыть DIGITAL AI: {PUBLIC_URL}/pr/{due['tracking_code']}",
                     disable_web_page_preview=False
                 )
                 async with pool.acquire() as conn:
