@@ -283,6 +283,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <label class="cta" for="receiptFile" style="display:block;text-align:center;cursor:pointer">Загрузить чек</label>
 <input id="receiptFile" type="file" accept="image/*">
 <div id="receiptMessage" class="note"></div>
+<button class="secondary" id="cancelBankOrder">✖ Отменить заказ</button>
 <button class="secondary" id="toOrders">Перейти к моим заказам</button>
 </div>
 </section>
@@ -587,7 +588,8 @@ function renderOrders(){
    btn.addEventListener("click",async()=>{
     currentOrder=order.id;
     try{const data=await api("/miniapp/data");$("#bankName").textContent=data.bank.name;$("#bankCard").textContent=data.bank.card;$("#bankRecipient").textContent=data.bank.recipient;}catch(e){}
-    $("#bankOrder").textContent="#"+order.id;$("#bankTotal").textContent=money(order.total);$("#receiptMessage").textContent="";$("#receiptMessage").className="note";show("payment");
+    $("#bankOrder").textContent="#"+order.id;$("#bankTotal").textContent=money(order.total);$("#receiptMessage").textContent="";$("#receiptMessage").className="note";$("#cancelBankOrder").disabled=false;$("#cancelBankOrder").classList.remove("hidden");$("#cancelBankOrder").textContent="✖ Отменить заказ";
+show("payment");
    });
    el.append(btn);
   }
@@ -823,6 +825,8 @@ async function purchaseVip(method){
    $("#bankName").textContent=result.bank.name;$("#bankCard").textContent=result.bank.card;$("#bankRecipient").textContent=result.bank.recipient;
    $("#bankOrder").textContent="#"+result.order_id;$("#bankTotal").textContent=money(result.total);
    $("#receiptMessage").textContent="Заказ VIP-аккаунта. После перевода загрузи чек.";
+   $("#cancelBankOrder").disabled=false;$("#cancelBankOrder").classList.remove("hidden");$("#cancelBankOrder").textContent="✖ Отменить заказ";
+
    show("payment");
   }
  }catch(e){
@@ -853,6 +857,8 @@ async function purchaseDigitalProduct(key, method, button){
    $("#bankName").textContent=result.bank.name;$("#bankCard").textContent=result.bank.card;$("#bankRecipient").textContent=result.bank.recipient;
    $("#bankOrder").textContent="#"+result.order_id;$("#bankTotal").textContent=money(result.total);
    $("#receiptMessage").textContent="После перевода загрузи чек для подтверждения оплаты.";
+   $("#cancelBankOrder").disabled=false;$("#cancelBankOrder").classList.remove("hidden");$("#cancelBankOrder").textContent="✖ Отменить заказ";
+
    show("payment");
   }
  }catch(e){
@@ -921,7 +927,8 @@ $("#confirm").addEventListener("click",async()=>{
     }else{
       $("#bankName").textContent=result.bank.name;$("#bankCard").textContent=result.bank.card;$("#bankRecipient").textContent=result.bank.recipient;
       $("#bankOrder").textContent="#"+result.order_id;$("#bankTotal").textContent=money(result.total);
-      $("#receiptMessage").textContent="";show("payment");
+      $("#receiptMessage").textContent="";$("#cancelBankOrder").disabled=false;$("#cancelBankOrder").classList.remove("hidden");$("#cancelBankOrder").textContent="✖ Отменить заказ";
+show("payment");
     }
   }catch(e){
     if(e.message==="insufficient_balance")alert("Недостаточно средств на балансе. Доступно: "+money(balance)+". Стоимость: "+money(quantity*unitPrice-promoDiscount-Number($("#pointsToUse").value||0))+".");
@@ -942,12 +949,32 @@ $("#receiptFile").addEventListener("change",async event=>{
     try{
       await api("/miniapp/receipt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order_id:currentOrder,image:reader.result,filename:file.name})});
       $("#receiptMessage").textContent="✓ Чек отправлен администраторам на проверку.";
-      $("#receiptMessage").className="note success";tg?.HapticFeedback?.notificationOccurred("success");
+      $("#receiptMessage").className="note success";$("#cancelBankOrder").disabled=true;$("#cancelBankOrder").classList.add("hidden");tg?.HapticFeedback?.notificationOccurred("success");
     }catch(e){$("#receiptMessage").textContent="Не удалось отправить чек. Попробуй ещё раз.";$("#receiptMessage").className="note error"}
     event.target.value="";
   };
   reader.onerror=()=>{$("#receiptMessage").textContent="Не удалось прочитать файл."};
   reader.readAsDataURL(file);
+});
+$("#cancelBankOrder").addEventListener("click",async()=>{
+ if(!currentOrder)return;
+ const button=$("#cancelBankOrder");
+ if(!confirm("Отменить заказ №"+currentOrder+"? Заказ будет помечен как отменённый."))return;
+ button.disabled=true;button.textContent="Отменяем…";
+ try{
+  await api("/miniapp/order/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,order_id:currentOrder})});
+  $("#receiptFile").value="";
+  $("#receiptMessage").textContent="Заказ №"+currentOrder+" отменён. Новый заказ не создавался.";
+  $("#receiptMessage").className="note success";
+  currentOrder=null;
+  await loadData(true);
+  show("orders");
+ }catch(e){
+  button.disabled=false;button.textContent="✖ Отменить заказ";
+  alert(e.message==="order_cannot_be_cancelled"
+   ?"Этот заказ уже оплачен или чек отправлен на проверку. Отмена недоступна."
+   :"Не удалось отменить заказ: "+e.message);
+ }
 });
 $("#toOrders").addEventListener("click",()=>show("orders"));
 $("#refreshOrders").addEventListener("click",loadData);
