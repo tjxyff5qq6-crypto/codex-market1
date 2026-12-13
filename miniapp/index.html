@@ -630,7 +630,7 @@ html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll
 <div class="card">
 <div class="eyebrow">DIGITAL AI · GROWTH SYSTEM</div>
 <div class="section">🚀 DIGITAL AI PR MACHINE</div>
-<p class="note">Планируй публикации в собственном Telegram-канале. Система автоматически отправит пост в назначенное время и создаст отдельную ссылку для отслеживания переходов в бота.</p>
+<p class="note">Планируй публикации в @DIGITAL_AI77 и во все подключённые рекламные группы с подтверждённым разрешением. Для каждой кампании создаётся отдельная ссылка для отслеживания переходов в бота.</p>
 <div class="stat-grid">
 <div class="stat-tile"><small>Канал публикаций</small><strong>@DIGITAL_AI77</strong></div>
 <div class="stat-tile"><small>Режим</small><strong>Автоматический</strong></div>
@@ -2220,7 +2220,7 @@ $("#prScheduleButton").addEventListener("click",async()=>{
  btn.disabled=true;out.textContent="Сохраняем кампанию…";out.className="note";
  try{
   await api("/miniapp/admin/pr/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"create",title,message,scheduled_at:scheduled.toISOString()})});
-  out.textContent="✓ Кампания сохранена. В назначенное время бот опубликует пост в @DIGITAL_AI77.";
+  out.textContent="✓ Кампания сохранена. В назначенное время бот разместит пост в @DIGITAL_AI77 и активных подключённых площадках.";
   out.className="note success";$("#prCampaignTitle").value="";$("#prCampaignMessage").value="";await loadAdminPr();
  }catch(e){out.textContent="Не удалось создать кампанию: "+e.message;out.className="note error";}
  finally{btn.disabled=false;}
