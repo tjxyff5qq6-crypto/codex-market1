@@ -1154,7 +1154,13 @@ async def award_loyalty_for_order(conn, user_id: int, order_id: int, total_amoun
         "SELECT EXISTS(SELECT 1 FROM user_profiles WHERE user_id=$1 AND vip_until>NOW())",
         user_id
     ))
-    points = max(0, int(total_amount or 0) // 100) * (2 if vip else 1)
+    lifetime_spent = int(await conn.fetchval(
+        "SELECT COALESCE(SUM(total_amount),0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL",
+        user_id
+    ) or 0)
+    tier_multiplier = 1.5 if lifetime_spent >= 15000 else 1.25 if lifetime_spent >= 7500 else 1.1 if lifetime_spent >= 3000 else 1.0
+    base_points = max(0, int(total_amount or 0) // 100)
+    points = int(base_points * tier_multiplier) * (2 if vip else 1)
     if points:
         inserted = await conn.fetchval("""
             INSERT INTO loyalty_transactions(user_id, points, transaction_type, description, order_id)
@@ -4573,7 +4579,12 @@ async def miniapp_data_api(request):
         },
         "loyalty": {
             "paid_total": int(paid_total or 0),
-            "tier": ("Platinum" if int(paid_total or 0) >= 50000 else "Gold" if int(paid_total or 0) >= 15000 else "Silver" if int(paid_total or 0) >= 5000 else "Bronze")
+            "tier": ("Platinum" if int(paid_total or 0) >= 15000 else "Gold" if int(paid_total or 0) >= 7500 else "Silver" if int(paid_total or 0) >= 3000 else "Bronze"),
+            "next_tier": ("Silver" if int(paid_total or 0) < 3000 else "Gold" if int(paid_total or 0) < 7500 else "Platinum" if int(paid_total or 0) < 15000 else "Максимальный уровень"),
+            "next_threshold": (3000 if int(paid_total or 0) < 3000 else 7500 if int(paid_total or 0) < 7500 else 15000),
+            "progress_percent": (min(100, int(int(paid_total or 0) * 100 / 3000)) if int(paid_total or 0) < 3000 else min(100, int((int(paid_total or 0)-3000) * 100 / 4500)) if int(paid_total or 0) < 7500 else min(100, int((int(paid_total or 0)-7500) * 100 / 7500)) if int(paid_total or 0) < 15000 else 100),
+            "bonus_multiplier": (1.5 if int(paid_total or 0) >= 15000 else 1.25 if int(paid_total or 0) >= 7500 else 1.1 if int(paid_total or 0) >= 3000 else 1.0),
+            "priority_support": int(paid_total or 0) >= 15000
         },
         "referral": {
             "count": int(referral_count or 0),
@@ -5518,7 +5529,11 @@ async def miniapp_support_api(request):
             return web.json_response({"ok": False, "error": "invalid_ticket_id"}, status=400)
     async with pool.acquire() as conn:
         vip_priority = bool(await conn.fetchval(
-            "SELECT EXISTS(SELECT 1 FROM user_profiles WHERE user_id=$1 AND vip_until > NOW())",
+            """SELECT (
+                EXISTS(SELECT 1 FROM user_profiles WHERE user_id=$1 AND vip_until > NOW())
+                OR COALESCE((SELECT SUM(total_amount) FROM store_orders
+                             WHERE user_id=$1 AND paid_at IS NOT NULL),0) >= 15000
+            )""",
             user_id
         ))
         if ticket_id is None:
