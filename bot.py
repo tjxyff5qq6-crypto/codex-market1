@@ -6574,9 +6574,10 @@ async def run_pr_scheduler():
             try:
                 sent = await bot.send_message(
                     PR_CHANNEL_ID,
-                    f"{due['title']}\\n\\n{due['message']}",
+                    f"{due['title']}\n\n{due['message']}",
                     disable_web_page_preview=False
-                )                async with pool.acquire() as conn:
+                )
+                async with pool.acquire() as conn:
                     await conn.execute("""
                         UPDATE pr_campaigns
                         SET status='published', published_at=NOW(),
