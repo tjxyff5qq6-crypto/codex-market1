@@ -132,6 +132,14 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <h1>Магазин</h1><p class="sub">Покупки, отзывы и специальные возможности DIGITAL AI.</p>
 <div class="shop-tabs" role="tablist"><button class="shop-tab active" data-shop-tab="product">🛍 Товары</button><button class="shop-tab" data-shop-tab="reviews">⭐ Отзывы</button><button class="shop-tab" data-shop-tab="faq">❓ FAQ</button><button class="shop-tab hidden" id="adminShopTab" data-shop-tab="admin">⚙️ Админ</button></div>
 <div id="shopProductPane">
+<div class="catalog-categories" id="catalogCategories" aria-label="Категории товаров">
+ <button class="catalog-category active" data-catalog-filter="all">Все товары</button>
+ <button class="catalog-category" data-catalog-filter="ai">🤖 AI и нейросети</button>
+ <button class="catalog-category" data-catalog-filter="dev">💻 Разработка</button>
+ <button class="catalog-category" data-catalog-filter="learning">📚 Работа и обучение</button>
+ <button class="catalog-category" data-catalog-filter="account">👑 Аккаунты</button>
+</div>
+
 <div class="card catalog-item" data-catalog-category="ai">
 <div id="specialOffersList"></div>
  <div class="product-art"><div class="logo">CODEX</div></div>
@@ -145,13 +153,6 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 </div>
 <div class="total"><span>Итого к оплате</span><strong id="total">750 ₽</strong></div>
 <button class="cta" id="continue">Перейти к оплате</button>
-</div>
-<div class="catalog-categories" id="catalogCategories" aria-label="Категории товаров">
- <button class="catalog-category active" data-catalog-filter="all">Все товары</button>
- <button class="catalog-category" data-catalog-filter="ai">🤖 AI и нейросети</button>
- <button class="catalog-category" data-catalog-filter="dev">💻 Разработка</button>
- <button class="catalog-category" data-catalog-filter="learning">📚 Работа и обучение</button>
- <button class="catalog-category" data-catalog-filter="account">👑 Аккаунты</button>
 </div>
 <div class="card catalog-item" data-catalog-category="account" id="vipShopCard">
  <div class="product-art"><div class="logo">VIP</div></div>
