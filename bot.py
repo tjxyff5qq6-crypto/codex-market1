@@ -391,33 +391,27 @@ def admin_keyboard():
 
 async def admin_dashboard_text():
     async with pool.acquire() as conn:
-        new_orders = await conn.fetchval(
-            "SELECT COUNT(*) FROM store_orders WHERE status='new'"
-        )
-        processing_orders = await conn.fetchval(
-            "SELECT COUNT(*) FROM store_orders WHERE status='processing'"
-        )
-        completed_orders = await conn.fetchval(
-            "SELECT COUNT(*) FROM store_orders WHERE status='done'"
-        )
-        total_orders = await conn.fetchval(
-            "SELECT COUNT(*) FROM store_orders"
-        )
-        revenue = await conn.fetchval("""
-            SELECT COALESCE(SUM(total_amount), 0)
-            FROM store_orders
-            WHERE paid_at IS NOT NULL
+        stats = await conn.fetchrow("""
+            SELECT
+                (SELECT COUNT(*) FROM store_orders WHERE status='new') AS new_orders,
+                (SELECT COUNT(*) FROM store_orders WHERE status='processing') AS processing_orders,
+                (SELECT COUNT(*) FROM store_orders WHERE status='done') AS completed_orders,
+                (SELECT COUNT(*) FROM store_orders) AS total_orders,
+                (SELECT COALESCE(SUM(total_amount),0) FROM store_orders
+                 WHERE paid_at IS NOT NULL) AS revenue,
+                (SELECT COUNT(*) FROM store_orders
+                 WHERE status='new' AND payment_method='bank'
+                   AND receipt_file_id IS NOT NULL) AS pending_receipts,
+                (SELECT COALESCE(SUM(total_amount),0) FROM store_orders
+                 WHERE paid_at >= CURRENT_DATE) AS today_revenue
         """)
-        pending_receipts = await conn.fetchval("""
-            SELECT COUNT(*) FROM store_orders
-            WHERE status = 'new' AND payment_method = 'bank'
-              AND receipt_file_id IS NOT NULL
-        """)
-        today_revenue = await conn.fetchval("""
-            SELECT COALESCE(SUM(total_amount), 0)
-            FROM store_orders
-            WHERE paid_at >= CURRENT_DATE
-        """)
+        new_orders = stats["new_orders"]
+        processing_orders = stats["processing_orders"]
+        completed_orders = stats["completed_orders"]
+        total_orders = stats["total_orders"]
+        revenue = stats["revenue"]
+        pending_receipts = stats["pending_receipts"]
+        today_revenue = stats["today_revenue"]
 
     revenue_text = f"{revenue:,.0f}".replace(",", " ")
     today_revenue_text = f"{int(today_revenue or 0):,}".replace(",", " ")
@@ -924,6 +918,34 @@ async def init_db():
                 logging.info(
                     "DB_INIT: схема уже актуальна (версия %s), миграции пропущены.",
                     current_schema_version
+                )
+
+            # Индексы для часто используемых выборок склада и очередей.
+            # Отдельная версия позволяет безопасно обновлять уже работающую БД.
+            if current_schema_version < 2:
+                index_started = time.monotonic()
+                await conn.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_codex_tokens_available_id
+                    ON codex_tokens(id) WHERE status='available'
+                """)
+                await conn.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_store_orders_pending_codex_id
+                    ON store_orders(id)
+                    WHERE paid_at IS NOT NULL AND product_key='codex'
+                      AND status IN ('paid','processing','new')
+                """)
+                await conn.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_store_orders_bank_receipts_id
+                    ON store_orders(id)
+                    WHERE status='new' AND payment_method='bank'
+                      AND receipt_file_id IS NOT NULL
+                """)
+                await conn.execute(
+                    "INSERT INTO schema_migrations(version) VALUES(2) ON CONFLICT DO NOTHING"
+                )
+                logging.info(
+                    "DB_INIT: индексы версии 2 созданы за %.2f сек.",
+                    time.monotonic() - index_started
                 )
 
         # Эти операции должны выполняться при каждом запуске, а не только при миграции.
@@ -3145,10 +3167,20 @@ async def admin_notifications(callback: CallbackQuery):
         return
     await safe_callback_answer(callback)
     async with pool.acquire() as conn:
-        orders = await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new'")
-        receipts = await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new' AND payment_method='bank' AND receipt_file_id IS NOT NULL")
-        tickets = await conn.fetchval("SELECT COUNT(*) FROM support_tickets WHERE status='open'")
-        vip_tickets = await conn.fetchval("SELECT COUNT(*) FROM support_tickets WHERE status='open' AND priority=TRUE")
+        counts = await conn.fetchrow("""
+            SELECT
+                (SELECT COUNT(*) FROM store_orders WHERE status='new') AS orders,
+                (SELECT COUNT(*) FROM store_orders
+                 WHERE status='new' AND payment_method='bank'
+                   AND receipt_file_id IS NOT NULL) AS receipts,
+                (SELECT COUNT(*) FROM support_tickets WHERE status='open') AS tickets,
+                (SELECT COUNT(*) FROM support_tickets
+                 WHERE status='open' AND priority=TRUE) AS vip_tickets
+        """)
+        orders = counts["orders"]
+        receipts = counts["receipts"]
+        tickets = counts["tickets"]
+        vip_tickets = counts["vip_tickets"]
     await safe_edit_text(callback.message,
         "🔔 ЦЕНТР УВЕДОМЛЕНИЙ\n━━━━━━━━━━━━━━━━━━\n"
         f"Новые заказы: {orders}\nЧеки на проверке: {receipts}\nОбращения поддержки: {tickets} (VIP-приоритет: {vip_tickets})",
