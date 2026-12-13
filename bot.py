@@ -66,21 +66,25 @@ def read_process_memory_mb():
 
 
 def read_system_memory():
-    values = {}
-    try:
-        with open('/proc/meminfo', 'r', encoding='utf-8') as memory_file:
-            for line in memory_file:
-                key, value = line.split(':', 1)
-                if key in ('MemTotal', 'MemAvailable'):
-                    values[key] = int(value.strip().split()[0])
-        total = values.get('MemTotal')
-        available = values.get('MemAvailable')
-        if total and available is not None:
-            used = total - available
-            return {'total_mb': round(total / 1024), 'used_mb': round(used / 1024),
-                    'used_percent': round(used / total * 100, 1)}
-    except (OSError, ValueError, IndexError):
-        pass
+    # Prefer the container's cgroup limit, which is more useful than host RAM on Render.
+    for current_path, limit_path in (
+        ('/sys/fs/cgroup/memory.current', '/sys/fs/cgroup/memory.max'),
+        ('/sys/fs/cgroup/memory/memory.usage_in_bytes',
+         '/sys/fs/cgroup/memory/memory.limit_in_bytes')
+    ):
+        try:
+            with open(current_path, 'r', encoding='utf-8') as current_file:
+                used = int(current_file.read().strip())
+            with open(limit_path, 'r', encoding='utf-8') as limit_file:
+                raw_limit = limit_file.read().strip()
+            if raw_limit != 'max':
+                total = int(raw_limit)
+                if 0 < total < 10**15:
+                    return {'total_mb': round(total / 1048576),
+                            'used_mb': round(used / 1048576),
+                            'used_percent': round(min(100, used / total * 100), 1)}
+        except (OSError, ValueError):
+            continue
     return None
 
 
