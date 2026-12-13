@@ -6122,7 +6122,7 @@ async def on_startup(app):
     me = await bot.get_me()
     BOT_USERNAME = me.username or ""
 
-    stage_started = time.monotonic()
+    menu_button_started = time.monotonic()
     await bot.set_chat_menu_button(
         menu_button=MenuButtonWebApp(
             text="🚀 DIGITAL AI",
@@ -6130,7 +6130,7 @@ async def on_startup(app):
         )
     )
     logging.info("STARTUP: кнопка Mini App настроена за %.2f сек.",
-                 time.monotonic() - stage_started)
+                 time.monotonic() - menu_button_started)
     logging.info("STARTUP: bot.get_me завершён за %.2f сек. (общее %.2f сек.)",
                  time.monotonic() - stage_started,
                  time.monotonic() - startup_started)
