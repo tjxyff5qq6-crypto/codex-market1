@@ -1098,6 +1098,20 @@ async def init_db():
         )
 
         # Миграции совместимости выполняются при каждом запуске.
+        # Эти поля добавлены отдельным блоком, потому что старые БД уже
+        # прошли начальную миграцию schema_version=1.
+        await conn.execute("""
+            ALTER TABLE balance_transactions
+            ADD COLUMN IF NOT EXISTS bonus_amount BIGINT NOT NULL DEFAULT 0
+        """)
+        await conn.execute("""
+            ALTER TABLE balance_transactions
+            ADD COLUMN IF NOT EXISTS credited_amount BIGINT
+        """)
+        await conn.execute("""
+            ALTER TABLE balance_transactions
+            ADD COLUMN IF NOT EXISTS bonus_multiplier NUMERIC(5,2) NOT NULL DEFAULT 1
+        """)
         await conn.execute("""
             ALTER TABLE balance_transactions
             ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
