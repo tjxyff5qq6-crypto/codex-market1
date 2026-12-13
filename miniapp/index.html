@@ -1548,6 +1548,10 @@ function renderTopupPayment(result){
    backToMenu.style.width="100%";
    backToMenu.addEventListener("click",()=>{
     closeTopupModal();
+    root.replaceChildren();
+    root.className="note";
+    $("#profileTopupAmounts").querySelectorAll("button").forEach(item=>item.disabled=false);
+    $("#customTopupButton").disabled=false;
     show("shop");
     loadData(true);
    });
