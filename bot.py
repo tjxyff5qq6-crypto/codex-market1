@@ -1091,6 +1091,33 @@ async def init_db():
                     time.monotonic() - index_started
                 )
 
+        # Always reconcile balance transaction status constraints, even when
+        # the base schema migration has already been marked as applied.
+        await conn.execute("""
+            DO $migration$
+            DECLARE
+                check_row RECORD;
+            BEGIN
+                FOR check_row IN
+                    SELECT conname
+                    FROM pg_constraint
+                    WHERE conrelid = 'balance_transactions'::regclass
+                      AND contype = 'c'
+                      AND pg_get_constraintdef(oid) ILIKE '%status%'
+                LOOP
+                    EXECUTE format(
+                        'ALTER TABLE balance_transactions DROP CONSTRAINT %I',
+                        check_row.conname
+                    );
+                END LOOP;
+
+                ALTER TABLE balance_transactions
+                ADD CONSTRAINT balance_transactions_status_check
+                CHECK (status IN ('pending', 'completed', 'rejected', 'cancelled'));
+            END
+            $migration$
+        """)
+
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS faq_items (
                 id BIGSERIAL PRIMARY KEY,
