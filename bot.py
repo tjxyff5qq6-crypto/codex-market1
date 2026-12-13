@@ -6563,8 +6563,8 @@ async def run_pr_scheduler():
                         SELECT id FROM pr_campaigns
                         WHERE status='scheduled' AND scheduled_at<=NOW()
                         ORDER BY scheduled_at,id
-                        FOR UPDATE SKIP LOCKED
                         LIMIT 1
+                        FOR UPDATE SKIP LOCKED
                     )
                     RETURNING id,title,message
                 """)
