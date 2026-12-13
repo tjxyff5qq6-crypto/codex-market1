@@ -5211,6 +5211,13 @@ async def miniapp_data_api(request):
             ORDER BY id DESC
             LIMIT 30
         """, user_id)
+        topup_rows = await conn.fetch("""
+            SELECT id, amount, status, description, created_at
+            FROM balance_transactions
+            WHERE user_id=$1 AND transaction_type='deposit'
+            ORDER BY id DESC
+            LIMIT 30
+        """, user_id)
 
     orders = [{
         "id": row["id"],
@@ -5233,6 +5240,25 @@ async def miniapp_data_api(request):
         "can_refund": bool(row["product_key"] != "vip_7d" and row["paid_at"] and row["payment_method"] in ("balance", "bank")
                            and row["refund_status"] not in ("pending", "approved", "refunded"))
     } for row in rows]
+    topup_status_labels = {
+        "pending": "Ожидает оплаты",
+        "completed": "Зачислено",
+        "rejected": "Отклонено",
+        "cancelled": "Отменён"
+    }
+    orders.extend([{
+        "id": int(row["id"]),
+        "entry_type": "topup",
+        "product": "Пополнение баланса",
+        "quantity": 1,
+        "total": int(row["amount"] or 0),
+        "status": topup_status_labels.get(row["status"], row["status"]),
+        "payment_method": "bank",
+        "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+        "description": row["description"] or ""
+    } for row in topup_rows])
+    orders.sort(key=lambda item: item.get("created_at") or "", reverse=True)
+    orders = orders[:40]
 
     return web.json_response({
         "ok": True,
