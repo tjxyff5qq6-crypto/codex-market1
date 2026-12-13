@@ -14,7 +14,7 @@ h1{font-size:28px;line-height:1.12;margin:0 0 8px;letter-spacing:-.8px}h2{font-s
 .card{background:linear-gradient(145deg,#1b1930,#11111b);border:1px solid var(--line);border-radius:21px;padding:17px;margin-bottom:13px;box-shadow:0 14px 35px #0004}
 .product-art{height:135px;border-radius:16px;background:radial-gradient(circle at 50% 35%,#7544c9 0,#30204f 36%,#171323 75%);display:grid;place-items:center;margin-bottom:16px;position:relative;overflow:hidden}
 .product-art:before,.product-art:after{content:"";position:absolute;border:1px solid #b99aff55;border-radius:50%;width:190px;height:190px}.product-art:after{width:130px;height:130px}
-.logo{font-weight:950;font-size:35px;letter-spacing:-2px;text-shadow:0 4px 30px #b68aff;z-index:1}.eyebrow{font-size:10px;letter-spacing:1.7px;color:#bda2ff;font-weight:850}.name{font-size:19px;font-weight:850;margin:7px 0}.desc{color:var(--muted);font-size:13px;line-height:1.5;margin-bottom:15px}
+.product-art.digital-art{isolation:isolate}.product-art.digital-art:before,.product-art.digital-art:after{border-color:var(--art-glow);box-shadow:0 0 24px var(--art-glow)}.product-art.digital-art .logo{font-size:31px;letter-spacing:-1.4px;text-shadow:0 0 24px var(--art-glow)}.product-art.digital-art .art-sub{position:absolute;z-index:1;bottom:17px;font-size:10px;font-weight:850;letter-spacing:3px;color:#fff;opacity:.82}.product-art.art-blue{--art-glow:#65baff;background:radial-gradient(circle at 50% 35%,#246db4 0,#173b69 42%,#111827 82%)}.product-art.art-green{--art-glow:#64f0ad;background:radial-gradient(circle at 50% 35%,#168b67 0,#14513f 42%,#101c1a 82%)}.product-art.art-purple{--art-glow:#c18aff;background:radial-gradient(circle at 50% 35%,#7544c9 0,#43256e 42%,#171323 82%)}.eyebrow{font-size:10px;letter-spacing:1.7px;color:#bda2ff;font-weight:850}.name{font-size:19px;font-weight:850;margin:7px 0}.desc{color:var(--muted);font-size:13px;line-height:1.5;margin-bottom:15px}
 .price-row{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:14px;margin-top:10px}.price{font-size:24px;font-weight:900}.muted{font-size:12px;color:var(--muted)}
 .section{font-size:13px;font-weight:800;margin:19px 0 10px}.qty,.methods{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.qty button,.method{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:13px;padding:13px 9px;font-weight:750;font-size:13px}.qty button.active,.method.active{border-color:var(--accent);background:#30204e;box-shadow:inset 0 0 0 1px var(--accent)}
 .total{display:flex;justify-content:space-between;align-items:center;margin:17px 0 12px;color:var(--muted)}.total strong{font-size:22px;color:var(--text)}
@@ -165,6 +165,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <div class="note" id="vipPurchaseMessage">Если VIP уже активен, новые 7 дней добавятся к текущему сроку.</div>
 </div>
 <div class="card catalog-item digital-product-card" data-catalog-category="learning">
+ <div class="product-art digital-art art-blue"><div class="logo">STARTER</div><div class="art-sub">30 PROMPTS</div></div>
  <div class="eyebrow">PROMPT COLLECTION · 30</div>
  <div class="name">PROMPT STARTER</div>
  <div class="desc">30 универсальных промптов для повседневных задач, идей, общения и продуктивности.</div>
@@ -173,6 +174,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <button class="secondary digital-buy" data-product="prompt_starter" data-method="bank">🏦 Оплатить переводом</button>
 </div>
 <div class="card catalog-item digital-product-card" data-catalog-category="dev">
+ <div class="product-art digital-art art-green"><div class="logo">CODEX</div><div class="art-sub">50 PROMPTS</div></div>
  <div class="eyebrow">CODEX COLLECTION · 50</div>
  <div class="name">CODEX MASTER</div>
  <div class="desc">50 промптов для программирования, разработки, отладки и работы с Codex.</div>
@@ -181,6 +183,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <button class="secondary digital-buy" data-product="codex_master" data-method="bank">🏦 Оплатить переводом</button>
 </div>
 <div class="card catalog-item digital-product-card" data-catalog-category="ai">
+ <div class="product-art digital-art art-purple"><div class="logo">ULTIMATE</div><div class="art-sub">100 PROMPTS</div></div>
  <div class="eyebrow">AI COLLECTION · 100</div>
  <div class="name">AI ULTIMATE</div>
  <div class="desc">100 промптов для работы, учёбы, творчества, анализа и повседневных задач.</div>
