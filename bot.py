@@ -4,6 +4,7 @@ import logging
 import asyncio
 import asyncpg
 import time
+from datetime import datetime, timezone, timedelta
 import json
 import resource
 import hmac
@@ -36,6 +37,7 @@ OWNER_ADMIN_ID = int(_ADMIN_ID_VALUES[0]) if _ADMIN_ID_VALUES else None
 ADMIN_IDS = {int(x) for x in _ADMIN_ID_VALUES}
 WEBHOOK_SECRET = os.environ["WEBHOOK_SECRET"]
 PUBLIC_URL = os.environ["PUBLIC_URL"].rstrip("/")
+PR_CHANNEL_ID = os.getenv("PR_CHANNEL_ID", "@DIGITAL_AI77").strip() or "@DIGITAL_AI77"
 PORT = int(os.getenv("PORT", "10000"))
 TOPUP_CARD_NUMBER = os.getenv("TOPUP_CARD_NUMBER", "").strip()
 TOPUP_RECIPIENT_NAME = os.getenv("TOPUP_RECIPIENT_NAME", "").strip()
@@ -55,6 +57,7 @@ PROCESS_STARTED_AT = time.time()
 LAST_CPU_SAMPLE = None
 EVENT_LOOP_LAG_MS = 0.0
 PERFORMANCE_MONITOR_TASK = None
+PR_SCHEDULER_TASK = None
 
 
 def read_process_memory_mb():
@@ -1091,6 +1094,44 @@ async def init_db():
                     time.monotonic() - index_started
                 )
 
+            if current_schema_version < 3:
+                await conn.execute("""
+                    CREATE TABLE IF NOT EXISTS pr_campaigns (
+                        id BIGSERIAL PRIMARY KEY,
+                        admin_id BIGINT NOT NULL,
+                        title TEXT NOT NULL,
+                        message TEXT NOT NULL,
+                        tracking_code TEXT NOT NULL UNIQUE,
+                        status TEXT NOT NULL DEFAULT 'scheduled'
+                            CHECK (status IN ('draft','scheduled','publishing','published','failed','cancelled')),
+                        scheduled_at TIMESTAMPTZ NOT NULL,
+                        published_at TIMESTAMPTZ,
+                        telegram_message_id BIGINT,
+                        clicks INTEGER NOT NULL DEFAULT 0,
+                        starts INTEGER NOT NULL DEFAULT 0,
+                        last_error TEXT,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                """)
+                await conn.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_pr_campaigns_due
+                    ON pr_campaigns(scheduled_at, id)
+                    WHERE status='scheduled'
+                """)
+                await conn.execute("""
+                    CREATE TABLE IF NOT EXISTS pr_campaign_visits (
+                        campaign_id BIGINT NOT NULL REFERENCES pr_campaigns(id) ON DELETE CASCADE,
+                        user_id BIGINT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                        PRIMARY KEY (campaign_id, user_id)
+                    )
+                """)
+                await conn.execute(
+                    "INSERT INTO schema_migrations(version) VALUES(3) ON CONFLICT DO NOTHING"
+                )
+                logging.info("DB_INIT: PR MACHINE schema version 3 ready")
+
         # Always reconcile balance transaction status constraints, even when
         # the base schema migration has already been marked as applied.
         await conn.execute("""
@@ -1610,13 +1651,31 @@ async def start(message: Message):
     await save_telegram_user(message.from_user.id, message.from_user.username, message.from_user.first_name, message.from_user.last_name)
     parts = (message.text or "").split(maxsplit=1)
     referrer_id = None
+    pr_tracking_code = None
     if len(parts) == 2 and parts[1].startswith("ref_"):
         try:
             referrer_id = int(parts[1][4:])
         except ValueError:
             referrer_id = None
+    elif len(parts) == 2 and parts[1].startswith("pr_"):
+        pr_tracking_code = parts[1][3:32]
     async with pool.acquire() as conn:
         await conn.execute("INSERT INTO user_profiles (user_id, referred_by) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING", message.from_user.id, referrer_id if referrer_id and referrer_id != message.from_user.id else None)
+        if pr_tracking_code:
+            campaign_id = await conn.fetchval(
+                "SELECT id FROM pr_campaigns WHERE tracking_code=$1 AND status IN ('scheduled','publishing','published')",
+                pr_tracking_code
+            )
+            if campaign_id:
+                visit = await conn.fetchval("""
+                    INSERT INTO pr_campaign_visits(campaign_id,user_id)
+                    VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING campaign_id
+                """, campaign_id, message.from_user.id)
+                if visit:
+                    await conn.execute(
+                        "UPDATE pr_campaigns SET starts=starts+1, updated_at=NOW() WHERE id=$1",
+                        campaign_id
+                    )
     async with pool.acquire() as conn:
         welcome = await conn.fetchval("SELECT setting_value FROM store_settings WHERE setting_key = $1", "welcome_text")
     welcome = welcome or "Добро пожаловать!"
@@ -6492,6 +6551,158 @@ async def miniapp_admin_broadcast_status_api(request):
     })
 
 
+async def run_pr_scheduler():
+    """Publish only scheduled posts to the project's own Telegram channel."""
+    while True:
+        try:
+            async with pool.acquire() as conn:
+                due = await conn.fetchrow("""
+                    UPDATE pr_campaigns
+                    SET status='publishing', updated_at=NOW()
+                    WHERE id=(
+                        SELECT id FROM pr_campaigns
+                        WHERE status='scheduled' AND scheduled_at<=NOW()
+                        ORDER BY scheduled_at,id
+                        FOR UPDATE SKIP LOCKED
+                        LIMIT 1
+                    )
+                    RETURNING id,title,message
+                """)
+            if not due:
+                await asyncio.sleep(15)
+                continue
+            try:
+                sent = await bot.send_message(
+                    PR_CHANNEL_ID,
+                    f"<b>{due['title']}</b>\n\n{due['message']}",
+                    parse_mode="HTML",
+                    disable_web_page_preview=False
+                )
+                async with pool.acquire() as conn:
+                    await conn.execute("""
+                        UPDATE pr_campaigns
+                        SET status='published', published_at=NOW(),
+                            telegram_message_id=$2, last_error=NULL, updated_at=NOW()
+                        WHERE id=$1 AND status='publishing'
+                    """, due["id"], sent.message_id)
+                logging.info("PR campaign %s published to %s", due["id"], PR_CHANNEL_ID)
+            except Exception as exc:
+                logging.exception("PR campaign %s publication failed", due["id"])
+                async with pool.acquire() as conn:
+                    await conn.execute("""
+                        UPDATE pr_campaigns
+                        SET status='failed', last_error=$2, updated_at=NOW()
+                        WHERE id=$1 AND status='publishing'
+                    """, due["id"], str(exc)[:500])
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logging.exception("PR scheduler loop failed")
+            await asyncio.sleep(15)
+
+
+async def pr_campaign_redirect(request):
+    code = request.match_info.get("code", "")[:32]
+    async with pool.acquire() as conn:
+        campaign = await conn.fetchrow("""
+            UPDATE pr_campaigns SET clicks=clicks+1, updated_at=NOW()
+            WHERE tracking_code=$1 AND status IN ('scheduled','publishing','published')
+            RETURNING tracking_code
+        """, code)
+    if not campaign or not BOT_USERNAME:
+        raise web.HTTPNotFound(text="Campaign link not found")
+    raise web.HTTPFound(f"https://t.me/{BOT_USERNAME}?start=pr_{campaign['tracking_code']}")
+
+
+async def miniapp_admin_pr_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT id,title,message,status,scheduled_at,published_at,
+                   tracking_code,clicks,starts,last_error,created_at
+            FROM pr_campaigns
+            WHERE admin_id=$1
+            ORDER BY created_at DESC
+            LIMIT 50
+        """, admin_id)
+    return web.json_response({"ok": True, "channel": PR_CHANNEL_ID, "campaigns": [
+        {
+            "id": int(row["id"]), "title": row["title"], "message": row["message"],
+            "status": row["status"],
+            "scheduled_at": row["scheduled_at"].isoformat() if row["scheduled_at"] else None,
+            "published_at": row["published_at"].isoformat() if row["published_at"] else None,
+            "tracking_code": row["tracking_code"],
+            "tracking_url": f"{PUBLIC_URL}/pr/{row['tracking_code']}",
+            "clicks": int(row["clicks"]), "starts": int(row["starts"]),
+            "last_error": row["last_error"],
+            "created_at": row["created_at"].isoformat() if row["created_at"] else None
+        } for row in rows
+    ]})
+
+
+async def miniapp_admin_pr_manage_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+
+    action = data.get("action")
+    if action == "create":
+        title = data.get("title")
+        message_text = data.get("message")
+        scheduled_raw = data.get("scheduled_at")
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 100:
+            return web.json_response({"ok": False, "error": "title_required_max_100"}, status=400)
+        if not isinstance(message_text, str) or not message_text.strip() or len(message_text.strip()) > 3000:
+            return web.json_response({"ok": False, "error": "message_required_max_3000"}, status=400)
+        if not isinstance(scheduled_raw, str):
+            return web.json_response({"ok": False, "error": "scheduled_at_required"}, status=400)
+        try:
+            scheduled_at = datetime.fromisoformat(scheduled_raw.replace("Z", "+00:00"))
+            if scheduled_at.tzinfo is None:
+                raise ValueError("timezone_required")
+            scheduled_at = scheduled_at.astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "invalid_scheduled_at"}, status=400)
+        now = datetime.now(timezone.utc)
+        if scheduled_at < now - timedelta(minutes=1) or scheduled_at > now + timedelta(days=90):
+            return web.json_response({"ok": False, "error": "schedule_must_be_within_90_days"}, status=400)
+        code = secrets.token_urlsafe(8).replace("-", "").replace("_", "")[:10].lower()
+        async with pool.acquire() as conn:
+            campaign_id = await conn.fetchval("""
+                INSERT INTO pr_campaigns(admin_id,title,message,tracking_code,status,scheduled_at)
+                VALUES($1,$2,$3,$4,'scheduled',$5) RETURNING id
+            """, admin_id, title.strip(), message_text.strip(), code, scheduled_at)
+        return web.json_response({"ok": True, "campaign_id": int(campaign_id)})
+
+    if action == "cancel":
+        try:
+            campaign_id = int(data.get("campaign_id", 0))
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "invalid_campaign_id"}, status=400)
+        async with pool.acquire() as conn:
+            changed = await conn.fetchval("""
+                UPDATE pr_campaigns SET status='cancelled',updated_at=NOW()
+                WHERE id=$1 AND admin_id=$2 AND status='scheduled' RETURNING id
+            """, campaign_id, admin_id)
+        if not changed:
+            return web.json_response({"ok": False, "error": "campaign_not_cancellable"}, status=409)
+        return web.json_response({"ok": True, "campaign_id": int(changed)})
+
+    return web.json_response({"ok": False, "error": "invalid_action"}, status=400)
+
+
 async def miniapp_support_api(request):
     try:
         data = await request.json()
@@ -8042,7 +8253,7 @@ async def health_check(request):
 
 
 async def on_startup(app):
-    global BOT_USERNAME, PERFORMANCE_MONITOR_TASK
+    global BOT_USERNAME, PERFORMANCE_MONITOR_TASK, PR_SCHEDULER_TASK
     startup_started = time.monotonic()
     logging.info("STARTUP: начало запуска приложения")
 
@@ -8053,6 +8264,7 @@ async def on_startup(app):
                  time.monotonic() - startup_started)
 
     PERFORMANCE_MONITOR_TASK = asyncio.create_task(monitor_event_loop())
+    PR_SCHEDULER_TASK = asyncio.create_task(run_pr_scheduler())
 
     stage_started = time.monotonic()
     me = await bot.get_me()
@@ -8085,7 +8297,14 @@ async def on_startup(app):
 
 
 async def on_shutdown(app):
-    global PERFORMANCE_MONITOR_TASK
+    global PERFORMANCE_MONITOR_TASK, PR_SCHEDULER_TASK
+    if PR_SCHEDULER_TASK is not None:
+        PR_SCHEDULER_TASK.cancel()
+        try:
+            await PR_SCHEDULER_TASK
+        except asyncio.CancelledError:
+            pass
+        PR_SCHEDULER_TASK = None
     if PERFORMANCE_MONITOR_TASK is not None:
         PERFORMANCE_MONITOR_TASK.cancel()
         try:
@@ -8188,6 +8407,9 @@ app.router.add_get("/miniapp/pass", miniapp_pass_api)
 app.router.add_post("/miniapp/pass/reward/claim", miniapp_pass_reward_claim_api)
 app.router.add_post("/miniapp/pass/premium/purchase", miniapp_pass_premium_purchase_api)
 app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
+app.router.add_get("/miniapp/admin/pr", miniapp_admin_pr_api)
+app.router.add_post("/miniapp/admin/pr/manage", miniapp_admin_pr_manage_api)
+app.router.add_get("/pr/{code}", pr_campaign_redirect)
 app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
 app.router.add_get("/miniapp/admin/audit-log", miniapp_admin_audit_log_api)
 app.router.add_post("/miniapp/admin/system/clear-errors", miniapp_admin_clear_errors_api)
