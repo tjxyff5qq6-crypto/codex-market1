@@ -744,7 +744,7 @@ async function loadAdminUsers(){
 }
 $("#addAdminButton").addEventListener("click",async()=>{
  const input=$("#newAdminId"),out=$("#adminManagementResult"),btn=$("#addAdminButton"),userId=input.value.trim();
- if(!/^\d{5,20}$/.test(userId)){out.textContent="Введи корректный Telegram ID (только цифры).";out.className="note error";return;}
+ if(!/^(?:\d{5,20}|@[A-Za-z0-9_]{5,32})$/.test(userId)){out.textContent="Введи Telegram ID или @username.";out.className="note error";return;}
  btn.disabled=true;out.textContent="Добавляем администратора…";
  try{await api("/miniapp/admin/users/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"add",user_id:userId})});input.value="";out.textContent="Администратор добавлен.";out.className="note success";await loadAdminUsers();}
  catch(e){out.textContent="Не удалось добавить: "+e.message;out.className="note error";}
