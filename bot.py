@@ -5431,21 +5431,52 @@ async def miniapp_admin_system_api(request):
     started=time.monotonic()
     try:
         async with pool.acquire() as conn:
-            await conn.fetchval("SELECT 1")
+            metrics=await conn.fetchrow("""
+                SELECT
+                    (SELECT COUNT(*) FROM system_health_events
+                     WHERE status IN ('error','failed','critical')
+                       AND created_at>=NOW()-INTERVAL '24 hours') AS errors,
+                    (SELECT COUNT(*) FROM store_orders
+                     WHERE status='new' AND payment_method='bank'
+                       AND receipt_file_id IS NOT NULL) AS receipts,
+                    (SELECT COUNT(*) FROM store_orders
+                     WHERE paid_at IS NOT NULL
+                       AND status IN ('paid','processing','ready')) AS pending,
+                    (SELECT COUNT(*) FROM order_deliveries
+                     WHERE delivery_status='failed') AS failed_deliveries,
+                    (SELECT COUNT(*) FROM order_deliveries
+                     WHERE delivery_status='sending'
+                       AND created_at<NOW()-INTERVAL '10 minutes') AS stuck_deliveries,
+                    (SELECT COUNT(*) FROM codex_tokens
+                     WHERE status='available') AS stock,
+                    (SELECT component FROM system_health_events
+                     ORDER BY id DESC LIMIT 1) AS latest_component,
+                    (SELECT status FROM system_health_events
+                     ORDER BY id DESC LIMIT 1) AS latest_status,
+                    (SELECT details FROM system_health_events
+                     ORDER BY id DESC LIMIT 1) AS latest_details,
+                    (SELECT created_at FROM system_health_events
+                     ORDER BY id DESC LIMIT 1) AS latest_created_at
+            """)
             db_ms=round((time.monotonic()-started)*1000,1)
-            latest=await conn.fetchrow("SELECT component,status,details,created_at FROM system_health_events ORDER BY id DESC LIMIT 1")
+            latest=({
+                "component":metrics["latest_component"],
+                "status":metrics["latest_status"],
+                "details":metrics["latest_details"],
+                "created_at":metrics["latest_created_at"],
+            } if metrics["latest_created_at"] else None)
             recent_errors=await conn.fetch("""
                 SELECT component,status,details,created_at
                 FROM system_health_events
                 WHERE status IN ('error','failed','critical')
                 ORDER BY id DESC LIMIT 15
             """)
-            errors=await conn.fetchval("SELECT COUNT(*) FROM system_health_events WHERE status IN ('error','failed','critical') AND created_at>=NOW()-INTERVAL '24 hours'")
-            receipts=await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new' AND payment_method='bank' AND receipt_file_id IS NOT NULL")
-            pending=await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE paid_at IS NOT NULL AND status IN ('paid','processing','ready')")
-            failed_deliveries=await conn.fetchval("SELECT COUNT(*) FROM order_deliveries WHERE delivery_status='failed'")
-            stuck_deliveries=await conn.fetchval("SELECT COUNT(*) FROM order_deliveries WHERE delivery_status='sending' AND created_at<NOW()-INTERVAL '10 minutes'")
-            stock=await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
+            errors=metrics["errors"]
+            receipts=metrics["receipts"]
+            pending=metrics["pending"]
+            failed_deliveries=metrics["failed_deliveries"]
+            stuck_deliveries=metrics["stuck_deliveries"]
+            stock=metrics["stock"]
         now_mono = time.monotonic()
         usage = resource.getrusage(resource.RUSAGE_SELF)
         cpu_seconds = usage.ru_utime + usage.ru_stime
