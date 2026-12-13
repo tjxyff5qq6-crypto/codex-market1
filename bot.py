@@ -5844,7 +5844,9 @@ async def miniapp_admin_customer_manage_api(request):
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
-    admin_id = validate_telegram_init_data(data.get("initData") if isinstance(data, dict) else None)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
     if admin_id is None:
         return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
     if admin_id not in ADMIN_IDS:
@@ -5854,10 +5856,123 @@ async def miniapp_admin_customer_manage_api(request):
     except (TypeError, ValueError):
         target_id = 0
     action = data.get("action")
-    if target_id <= 0 or action not in ("block", "unblock"):
+    if target_id <= 0 or action not in ("block", "unblock", "edit"):
         return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
     if target_id == OWNER_ADMIN_ID or target_id in ADMIN_IDS:
         return web.json_response({"ok": False, "error": "cannot_change_admin"}, status=400)
+
+    if action == "edit":
+        try:
+            balance_delta = int(data.get("balance_delta", 0))
+            points_value = data.get("points")
+            vip_days = data.get("vip_days")
+            points_value = None if points_value in (None, "") else int(points_value)
+            vip_days = None if vip_days in (None, "") else int(vip_days)
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "invalid_edit_values"}, status=400)
+        if abs(balance_delta) > 1000000:
+            return web.json_response({"ok": False, "error": "invalid_balance_delta"}, status=400)
+        if points_value is not None and not 0 <= points_value <= 1000000000:
+            return web.json_response({"ok": False, "error": "invalid_points"}, status=400)
+        if vip_days is not None and not 0 <= vip_days <= 365:
+            return web.json_response({"ok": False, "error": "invalid_vip_days"}, status=400)
+        if balance_delta == 0 and points_value is None and vip_days is None:
+            return web.json_response({"ok": False, "error": "nothing_to_update"}, status=400)
+        operation_key = data.get("operation_key")
+        if balance_delta and (not isinstance(operation_key, str) or not 16 <= len(operation_key) <= 100):
+            return web.json_response({"ok": False, "error": "invalid_operation_key"}, status=400)
+
+        new_balance = None
+        new_points = None
+        vip_until = None
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                if balance_delta:
+                    inserted = await conn.fetchval("""
+                        INSERT INTO admin_balance_adjustments
+                            (operation_key, admin_id, target_user_id, amount, description)
+                        VALUES ($1, $2, $3, $4, $5)
+                        ON CONFLICT (operation_key) DO NOTHING
+                        RETURNING id
+                    """, operation_key, int(admin_id), target_id, abs(balance_delta),
+                         "Корректировка баланса администратором")
+                    if not inserted:
+                        return web.json_response({"ok": False, "error": "duplicate_operation"}, status=409)
+                    await conn.execute("""
+                        INSERT INTO user_balances(user_id, balance)
+                        VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
+                    """, target_id)
+                    new_balance = await conn.fetchval("""
+                        UPDATE user_balances
+                        SET balance=balance+$2, updated_at=NOW()
+                        WHERE user_id=$1 AND balance+$2 >= 0
+                        RETURNING balance
+                    """, target_id, balance_delta)
+                    if new_balance is None:
+                        return web.json_response({"ok": False, "error": "insufficient_balance"}, status=400)
+                    await conn.execute("""
+                        INSERT INTO balance_transactions
+                            (user_id, amount, transaction_type, status, description, completed_at)
+                        VALUES($1, $2, $3, 'completed', $4, NOW())
+                    """, target_id, balance_delta,
+                         "deposit" if balance_delta > 0 else "refund",
+                         "Ручная корректировка баланса администратором")
+                if points_value is not None:
+                    await conn.execute("""
+                        INSERT INTO loyalty_accounts(user_id, points)
+                        VALUES($1, 0) ON CONFLICT(user_id) DO NOTHING
+                    """, target_id)
+                    old_points = await conn.fetchval(
+                        "SELECT points FROM loyalty_accounts WHERE user_id=$1 FOR UPDATE",
+                        target_id
+                    )
+                    points_change = points_value - int(old_points or 0)
+                    await conn.execute("""
+                        UPDATE loyalty_accounts SET points=$2, updated_at=NOW()
+                        WHERE user_id=$1
+                    """, target_id, points_value)
+                    if points_change:
+                        await conn.execute("""
+                            INSERT INTO loyalty_transactions
+                                (user_id, points, transaction_type, description)
+                            VALUES($1, $2, 'admin', $3)
+                        """, target_id, points_change,
+                             "Изменение бонусных баллов администратором")
+                    new_points = points_value
+                if vip_days is not None:
+                    await conn.execute("""
+                        INSERT INTO user_profiles(user_id)
+                        VALUES($1) ON CONFLICT(user_id) DO NOTHING
+                    """, target_id)
+                    vip_until = await conn.fetchval("""
+                        UPDATE user_profiles
+                        SET vip_until=CASE WHEN $2=0 THEN NULL
+                                           ELSE NOW()+make_interval(days=>$2) END
+                        WHERE user_id=$1
+                        RETURNING vip_until
+                    """, target_id, vip_days)
+                await conn.execute(
+                    "INSERT INTO admin_audit_log(admin_id,action,details) VALUES($1,'customer_edited',$2)",
+                    int(admin_id),
+                    f"user_id={target_id}; balance_delta={balance_delta}; points={points_value}; vip_days={vip_days}"
+                )
+        if balance_delta:
+            try:
+                await bot.send_message(
+                    target_id,
+                    ("💰 Баланс изменён администратором на " +
+                     ("+" if balance_delta > 0 else "") + f"{balance_delta} ₽. " +
+                     f"Текущий баланс: {int(new_balance)} ₽.")
+                )
+            except Exception:
+                logging.exception("Could not notify customer %s about balance adjustment", target_id)
+        return web.json_response({
+            "ok": True, "action": "edit", "user_id": target_id,
+            "balance": int(new_balance) if new_balance is not None else None,
+            "points": new_points,
+            "vip_until": vip_until.isoformat() if vip_until else None
+        })
+
     async with pool.acquire() as conn:
         async with conn.transaction():
             if action == "block":
@@ -5866,12 +5981,12 @@ async def miniapp_admin_customer_manage_api(request):
                     VALUES($1,$2,$3)
                     ON CONFLICT(user_id) DO UPDATE SET blocked_by=EXCLUDED.blocked_by,
                         reason=EXCLUDED.reason, created_at=NOW()
-                """, target_id, admin_id, str(data.get("reason", ""))[:300])
+                """, target_id, int(admin_id), str(data.get("reason", ""))[:300])
             else:
                 await conn.execute("DELETE FROM blocked_users WHERE user_id=$1", target_id)
             await conn.execute(
                 "INSERT INTO admin_audit_log(admin_id,action,details) VALUES($1,$2,$3)",
-                admin_id, "customer_" + action, f"user_id={target_id}"
+                int(admin_id), "customer_" + action, f"user_id={target_id}"
             )
     return web.json_response({"ok": True, "action": action, "user_id": target_id})
 
