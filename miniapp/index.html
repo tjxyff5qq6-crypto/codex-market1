@@ -2199,8 +2199,8 @@ $("#prDiscoverButton").addEventListener("click",async()=>{
     const details=(data.diagnostics||[]).map(s=>{
      const state=s.http_status===200?"HTTP 200":"HTTP "+(s.http_status??"—");
      return s.source+": "+state+", символов "+(s.page_chars||0)+", @username "+(s.handles_found||0)+(s.error?", ошибка: "+s.error:"");
-    }).join("\\n");
-    root.textContent="Каталог не вернул подходящих записей. Диагностика источников:\\n"+(details||"Нет диагностических данных.");
+    }).join("\n");
+    root.textContent="Каталог не вернул подходящих записей. Диагностика источников:\n"+(details||"Нет диагностических данных.");
     return;
    }
   data.candidates.forEach(item=>{
