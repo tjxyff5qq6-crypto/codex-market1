@@ -682,35 +682,48 @@ $("#openPaidCase").addEventListener("click",async()=>{
   }catch(e){const msg=e.message==="insufficient_balance"?"Для PREMIUM нужно 300 ₽ на балансе.":e.message==="case_out_of_stock"?"Сейчас нет доступных единиц Codex.":e.message==="premium_already_purchased"?"DIGITAL AI PREMIUM уже был получен на этом аккаунте.":"Не удалось оформить PREMIUM: "+e.message;result.textContent=msg;result.className="note error";await loadData(true);}
   finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
 });
-let supportChatLoading=false;
+let supportChatLoading=false,supportChatReloadRequested=false,supportChatRenderedKey="";
 async function loadSupportChat(){
-  if(!activeSupportTicket||supportChatLoading)return;
+  if(!activeSupportTicket)return;
+  if(supportChatLoading){supportChatReloadRequested=true;return;}
   supportChatLoading=true;
+  const requestedTicket=Number(activeSupportTicket);
   try{
-    const data=await api("/miniapp/support/chat?ticket_id="+encodeURIComponent(activeSupportTicket));
+    const data=await api("/miniapp/support/chat?ticket_id="+encodeURIComponent(requestedTicket));
+    if(Number(activeSupportTicket)!==requestedTicket)return;
     const area=$("#supportChatMessages");
-    const oldScroll=area.scrollTop, nearBottom=area.scrollHeight-area.clientHeight-oldScroll<70;
-    area.innerHTML="";
-    if(!data.messages?.length)area.innerHTML='<div class="chat-empty">Пока сообщений нет. Напиши первое сообщение.</div>';
-    for(const msg of (data.messages||[])){
-      const bubble=document.createElement("div");
-      bubble.className="chat-message "+(msg.sender==="admin"?"admin":"user");
-      const body=document.createElement("div");body.textContent=msg.message;
-      const meta=document.createElement("div");meta.className="chat-meta";
-      meta.textContent=(msg.sender==="admin"?"Поддержка":"Вы")+" · "+(msg.created_at?new Date(msg.created_at).toLocaleString("ru-RU"):"");
-      bubble.append(body,meta);area.appendChild(bubble);
-    }
+    const messages=data.messages||[];
+    const renderKey=JSON.stringify([data.ticket_id,data.status,data.priority,messages.map(m=>[m.id,m.sender,m.message,m.created_at])]);
     $("#supportChatStatus").textContent="Обращение №"+data.ticket_id+" · "+(data.status==="open"?"Открыто":"Закрыто")+(data.priority?" · ⭐ VIP-приоритет":"");
     $("#supportMessage").disabled=data.status!=="open";
     $("#sendSupport").disabled=data.status!=="open";
-    if(nearBottom)area.scrollTop=area.scrollHeight;
-  }catch(e){$("#supportChatStatus").textContent="Не удалось загрузить переписку: "+e.message;}
-  finally{supportChatLoading=false;}
+    if(renderKey!==supportChatRenderedKey){
+      const oldScroll=area.scrollTop,nearBottom=area.scrollHeight-area.clientHeight-oldScroll<70;
+      area.replaceChildren();
+      if(!messages.length){const empty=document.createElement("div");empty.className="chat-empty";empty.textContent="Пока сообщений нет. Напиши первое сообщение.";area.appendChild(empty);}
+      for(const msg of messages){
+        const bubble=document.createElement("div");
+        bubble.className="chat-message "+(msg.sender==="admin"?"admin":"user");
+        const body=document.createElement("div");body.textContent=msg.message;
+        const meta=document.createElement("div");meta.className="chat-meta";
+        meta.textContent=(msg.sender==="admin"?"Поддержка":"Вы")+" · "+(msg.created_at?new Date(msg.created_at).toLocaleString("ru-RU"):"");
+        bubble.append(body,meta);area.appendChild(bubble);
+      }
+      supportChatRenderedKey=renderKey;
+      if(nearBottom)area.scrollTop=area.scrollHeight;
+    }
+  }catch(e){if(Number(activeSupportTicket)===requestedTicket)$("#supportChatStatus").textContent="Не удалось загрузить переписку: "+e.message;}
+  finally{
+    supportChatLoading=false;
+    if(supportChatReloadRequested){supportChatReloadRequested=false;if(activePage==="support"&&activeSupportTicket)loadSupportChat();}
+  }
 }
 $("#supportTicketSelect").addEventListener("change",async()=>{
   activeSupportTicket=$("#supportTicketSelect").value?Number($("#supportTicketSelect").value):null;
+  supportChatRenderedKey="";
   if(activeSupportTicket)await loadSupportChat();
   else{
+    supportChatRenderedKey="";
     $("#supportChatMessages").innerHTML='<div class="chat-empty">Начни новый диалог с поддержкой.</div>';
     $("#supportChatStatus").textContent="Новое обращение";
     $("#supportMessage").disabled=false;$("#sendSupport").disabled=false;
@@ -726,7 +739,7 @@ $("#sendSupport").addEventListener("click",async()=>{
     const result=await api("/miniapp/support",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     $("#supportMessage").value="";activeSupportTicket=Number(result.ticket_id);
     $("#supportResult").textContent="Сообщение отправлено.";
-    await loadData(true);await loadSupportChat();
+    await loadData(true);
   }catch(e){$("#supportResult").textContent=e.message==="ticket_closed"?"Это обращение закрыто. Создай новое.":"Не удалось отправить сообщение: "+e.message;}
   finally{btn.disabled=false;}
 });
