@@ -43,6 +43,7 @@ bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
 pool = None
 broadcast_tasks = set()
+PROCESS_STARTED_AT = time.time()
 
 
 def token_cipher():
@@ -4103,7 +4104,8 @@ async def miniapp_data_api(request):
         rows = await conn.fetch("""
             SELECT id, product_name, quantity, total_amount, subtotal_amount,
                    discount_amount, promo_code, status, payment_method,
-                   created_at, receipt_file_id
+                   created_at, receipt_file_id,
+                   EXISTS(SELECT 1 FROM reviews r WHERE r.order_id=store_orders.id) AS has_review
             FROM store_orders
             WHERE user_id = $1
             ORDER BY id DESC
@@ -4130,7 +4132,8 @@ async def miniapp_data_api(request):
             row["payment_method"] == "bank"
             and row["status"] == "new"
             and row["receipt_file_id"] is None
-        )
+        ),
+        "has_review": bool(row["has_review"])
     } for row in rows]
 
     return web.json_response({
@@ -5123,6 +5126,115 @@ async def miniapp_receipt_api(request):
     return web.json_response({"ok": True, "order_id": order_id})
 
 
+
+
+async def miniapp_admin_analytics_api(request):
+    admin_id=validate_telegram_init_data(request.query.get("initData",""))
+    if admin_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
+    if admin_id not in ADMIN_IDS:return web.json_response({"ok":False,"error":"forbidden"},status=403)
+    async with pool.acquire() as conn:
+        row=await conn.fetchrow("""
+        SELECT
+        (SELECT COUNT(*) FROM store_orders) orders_all,
+        (SELECT COUNT(*) FROM store_orders WHERE status='done') orders_done,
+        (SELECT COUNT(*) FROM store_orders WHERE status='new') orders_new,
+        (SELECT COUNT(*) FROM store_orders WHERE status='processing') orders_processing,
+        (SELECT COUNT(*) FROM store_orders WHERE status='ready') orders_ready,
+        (SELECT COUNT(*) FROM store_orders WHERE status='cancelled') orders_cancelled,
+        (SELECT COALESCE(SUM(total_amount),0) FROM store_orders WHERE paid_at IS NOT NULL) revenue_all,
+        (SELECT COALESCE(SUM(total_amount),0) FROM store_orders WHERE paid_at>=CURRENT_DATE) revenue_today,
+        (SELECT COALESCE(SUM(total_amount),0) FROM store_orders WHERE paid_at>=NOW()-INTERVAL '7 days') revenue_week,
+        (SELECT COALESCE(SUM(total_amount),0) FROM store_orders WHERE paid_at>=NOW()-INTERVAL '30 days') revenue_month,
+        (SELECT COUNT(*) FROM store_orders WHERE paid_at>=CURRENT_DATE) sales_today,
+        (SELECT COUNT(*) FROM store_orders WHERE paid_at>=NOW()-INTERVAL '7 days') sales_week,
+        (SELECT COUNT(*) FROM store_orders WHERE paid_at>=NOW()-INTERVAL '30 days') sales_month,
+        (SELECT COALESCE(AVG(total_amount),0) FROM store_orders WHERE paid_at IS NOT NULL) average_check,
+        (SELECT COUNT(*) FROM telegram_users) users,
+        (SELECT COUNT(*) FROM user_profiles WHERE vip_until>NOW()) vip_users,
+        (SELECT COALESCE(SUM(balance),0) FROM user_balances) balances_total,
+        (SELECT COALESCE(SUM(points),0) FROM loyalty_accounts) points_total,
+        (SELECT COUNT(*) FROM user_profiles WHERE referred_by IS NOT NULL) referrals,
+        (SELECT COUNT(*) FROM user_profiles WHERE referral_rewarded=TRUE) rewarded_referrals,
+        (SELECT COUNT(*) FROM promo_codes) promos_total,
+        (SELECT COUNT(*) FROM promo_codes WHERE is_active=TRUE) promos_active,
+        (SELECT COALESCE(SUM(uses_count),0) FROM promo_codes) promo_uses,
+        (SELECT COUNT(*) FROM reviews) reviews_total,
+        (SELECT COALESCE(AVG(rating),0) FROM reviews) review_rating,
+        (SELECT COUNT(*) FROM case_openings) cases_opened,
+        (SELECT COUNT(*) FROM codex_tokens WHERE status='available') stock_available,
+        (SELECT COUNT(*) FROM codex_tokens WHERE status='delivered') stock_delivered
+        """)
+        settings=await conn.fetchrow("SELECT (SELECT setting_value FROM store_settings WHERE setting_key='codex_price') price,(SELECT setting_value FROM store_settings WHERE setting_key='sales_enabled') sales_enabled")
+    fields=["orders_all","orders_done","orders_new","orders_processing","orders_ready","orders_cancelled","revenue_all","revenue_today","revenue_week","revenue_month","sales_today","sales_week","sales_month","users","vip_users","balances_total","points_total","referrals","rewarded_referrals","promos_total","promos_active","promo_uses","reviews_total","cases_opened","stock_available","stock_delivered"]
+    result={k:int(row[k] or 0) for k in fields}
+    result["average_check"]=round(float(row["average_check"] or 0),2)
+    result["review_rating"]=round(float(row["review_rating"] or 0),2)
+    result["price"]=int(settings["price"] or PRODUCTS["codex"]["rub_price"])
+    result["sales_enabled"]=str(settings["sales_enabled"] or "true").lower()=="true"
+    return web.json_response({"ok":True,"analytics":result})
+
+
+async def miniapp_admin_system_api(request):
+    admin_id=validate_telegram_init_data(request.query.get("initData",""))
+    if admin_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
+    if admin_id not in ADMIN_IDS:return web.json_response({"ok":False,"error":"forbidden"},status=403)
+    started=time.monotonic()
+    try:
+        async with pool.acquire() as conn:
+            await conn.fetchval("SELECT 1")
+            db_ms=round((time.monotonic()-started)*1000,1)
+            latest=await conn.fetchrow("SELECT component,status,details,created_at FROM system_health_events ORDER BY id DESC LIMIT 1")
+            errors=await conn.fetchval("SELECT COUNT(*) FROM system_health_events WHERE status IN ('error','failed','critical') AND created_at>=NOW()-INTERVAL '24 hours'")
+            receipts=await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE status='new' AND payment_method='bank' AND receipt_file_id IS NOT NULL")
+            pending=await conn.fetchval("SELECT COUNT(*) FROM store_orders WHERE paid_at IS NOT NULL AND status IN ('paid','processing','ready')")
+            stock=await conn.fetchval("SELECT COUNT(*) FROM codex_tokens WHERE status='available'")
+        me=await bot.get_me()
+        return web.json_response({"ok":True,"service":"online","database":"connected","db_ms":db_ms,"uptime_seconds":int(time.time()-PROCESS_STARTED_AT),"pool_size":pool.get_size(),"pool_idle":pool.get_idle_size(),"pool_max":pool.get_max_size(),"bot_username":me.username,"stock":int(stock or 0),"pending_receipts":int(receipts or 0),"pending_paid":int(pending or 0),"errors_24h":int(errors or 0),"last_event":({"component":latest["component"],"status":latest["status"],"details":latest["details"],"created_at":latest["created_at"].isoformat() if latest["created_at"] else None} if latest else None),"checked_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())})
+    except Exception:
+        logging.exception("Admin system status check failed")
+        return web.json_response({"ok":False,"service":"degraded","database":"unavailable"},status=503)
+
+
+async def miniapp_admin_settings_api(request):
+    try:data=await request.json()
+    except Exception:return web.json_response({"ok":False,"error":"invalid_json"},status=400)
+    if not isinstance(data,dict):return web.json_response({"ok":False,"error":"invalid_payload"},status=400)
+    admin_id=validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
+    if admin_id not in ADMIN_IDS:return web.json_response({"ok":False,"error":"forbidden"},status=403)
+    price=data.get("price");enabled=data.get("sales_enabled")
+    if not isinstance(price,int) or isinstance(price,bool) or not 1<=price<=1000000:return web.json_response({"ok":False,"error":"invalid_price"},status=400)
+    if not isinstance(enabled,bool):return web.json_response({"ok":False,"error":"invalid_sales_enabled"},status=400)
+    async with pool.acquire() as conn:
+        await conn.execute("INSERT INTO store_settings(setting_key,setting_value) VALUES('codex_price',$1) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value",str(price))
+        await conn.execute("INSERT INTO store_settings(setting_key,setting_value) VALUES('sales_enabled',$1) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value","true" if enabled else "false")
+        await conn.execute("INSERT INTO admin_audit_log(admin_id,action,details) VALUES($1,'miniapp_store_settings',$2)",admin_id,f"price={price}; sales_enabled={enabled}")
+    return web.json_response({"ok":True,"price":price,"sales_enabled":enabled})
+
+
+async def miniapp_review_submit_api(request):
+    try:data=await request.json()
+    except Exception:return web.json_response({"ok":False,"error":"invalid_json"},status=400)
+    if not isinstance(data,dict):return web.json_response({"ok":False,"error":"invalid_payload"},status=400)
+    user_id=validate_telegram_init_data(data.get("initData"))
+    if user_id is None:return web.json_response({"ok":False,"error":"telegram_auth_failed"},status=401)
+    try:order_id=int(data.get("order_id",0));rating=int(data.get("rating",0))
+    except (TypeError,ValueError):return web.json_response({"ok":False,"error":"invalid_review"},status=400)
+    comment=data.get("comment","")
+    if not 1<=rating<=5 or not isinstance(comment,str) or len(comment.strip())>1000:return web.json_response({"ok":False,"error":"invalid_review"},status=400)
+    async with pool.acquire() as conn:
+        order=await conn.fetchrow("SELECT id,product_key,product_name,status FROM store_orders WHERE id=$1 AND user_id=$2",order_id,user_id)
+        if not order or order["status"]!="done":return web.json_response({"ok":False,"error":"order_not_completed"},status=409)
+        review_id=await conn.fetchval("INSERT INTO reviews(order_id,user_id,product_key,product_name,rating,comment) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(order_id) DO NOTHING RETURNING id",order_id,user_id,order["product_key"],order["product_name"],rating,comment.strip())
+        if not review_id:return web.json_response({"ok":False,"error":"review_exists"},status=409)
+        await award_achievement(conn,user_id,"first_review","Первый отзыв",25)
+        await conn.execute("INSERT INTO user_notifications(user_id,title,body) VALUES($1,'⭐ Отзыв отправлен на модерацию',$2)",user_id,f"Спасибо за отзыв на заказ №{order_id}! После проверки он появится в магазине.")
+    for admin_id in ADMIN_IDS:
+        try:await bot.send_message(admin_id,f"⭐ Новый отзыв на модерации\nЗаказ №{order_id}\nОценка: {'⭐'*rating}\nКомментарий: {comment.strip() or 'Без комментария'}")
+        except Exception:logging.exception("Could not notify admin about review")
+    return web.json_response({"ok":True,"review_id":int(review_id)})
+
+
 async def health(request):
     return web.Response(text="DIGITAL AI is running")
 
@@ -5193,6 +5305,10 @@ app = web.Application(client_max_size=12 * 1024 * 1024)
 app.router.add_get("/", health)
 app.router.add_get("/health", health_check)
 app.router.add_get("/miniapp/data", miniapp_data_api)
+app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
+app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
+app.router.add_post("/miniapp/admin/settings", miniapp_admin_settings_api)
+app.router.add_post("/miniapp/reviews", miniapp_review_submit_api)
 app.router.add_post("/miniapp/notifications/read", miniapp_notifications_read_api)
 app.router.add_post("/miniapp/admin/offers", miniapp_admin_offer_create_api)
 app.router.add_post("/miniapp/admin/offers/toggle", miniapp_admin_offer_toggle_api)
