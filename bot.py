@@ -713,6 +713,27 @@ async def init_db():
                         completed_at TIMESTAMPTZ
                     )
                 """)
+                # Add an explicit cancelled state for customer-cancelled pending top-ups.
+                # The versioned constraint makes this migration safe to run on every startup.
+                await conn.execute("""
+                    ALTER TABLE balance_transactions
+                    DROP CONSTRAINT IF EXISTS balance_transactions_status_check
+                """)
+                await conn.execute("""
+                    DO $
+                    BEGIN
+                        IF NOT EXISTS (
+                            SELECT 1 FROM pg_constraint
+                            WHERE conrelid = 'balance_transactions'::regclass
+                              AND conname = 'balance_transactions_status_check_v2'
+                        ) THEN
+                            ALTER TABLE balance_transactions
+                            ADD CONSTRAINT balance_transactions_status_check_v2
+                            CHECK (status IN ('pending', 'completed', 'rejected', 'cancelled'));
+                        END IF;
+                    END
+                    $
+                """)
                 await conn.execute("""
                     ALTER TABLE balance_transactions
                     ADD COLUMN IF NOT EXISTS bonus_amount BIGINT NOT NULL DEFAULT 0
