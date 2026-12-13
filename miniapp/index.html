@@ -2195,7 +2195,14 @@ $("#prDiscoverButton").addEventListener("click",async()=>{
   const data=await api("/miniapp/admin/pr/discover?initData="+encodeURIComponent(tg.initData));
   out.textContent=data.notice+" Найдено кандидатов: "+data.count+".";
   out.className="note";
-  if(!data.candidates.length){root.textContent="Подходящие публичные группы не найдены. Попробуй позже.";return;}
+  if(!data.candidates.length){
+    const details=(data.diagnostics||[]).map(s=>{
+     const state=s.http_status===200?"HTTP 200":"HTTP "+(s.http_status??"—");
+     return s.source+": "+state+", символов "+(s.page_chars||0)+", @username "+(s.handles_found||0)+(s.error?", ошибка: "+s.error:"");
+    }).join("\\n");
+    root.textContent="Каталог не вернул подходящих записей. Диагностика источников:\\n"+(details||"Нет диагностических данных.");
+    return;
+   }
   data.candidates.forEach(item=>{
    const card=document.createElement("div");card.className="order";card.style.marginTop="8px";
    const head=document.createElement("div");head.className="order-head";
