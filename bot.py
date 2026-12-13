@@ -6746,9 +6746,9 @@ async def miniapp_admin_pr_discover_api(request):
         return web.json_response({"ok": False, "error": "forbidden"}, status=403)
 
     sources = [
-        ("ChatCrawler · маркетинг", "https://chatcrawler.app/c/t/marketing/groups?lang=ru"),
-        ("ChatCrawler · реклама Telegram", "https://chatcrawler.app/c/t/marketing/telegram_ads/groups?lang=ru"),
-        ("ChatCrawler · PR и брендинг", "https://chatcrawler.app/c/t/marketing/pr_branding/groups?lang=ru"),
+        ("ChatCrawler · маркетинг", "https://chatcrawler.app/ru/c/t/marketing/groups?lang=ru"),
+        ("ChatCrawler · реклама Telegram", "https://chatcrawler.app/ru/c/t/marketing/telegram_ads/groups?lang=ru"),
+        ("ChatCrawler · PR и брендинг", "https://chatcrawler.app/ru/c/t/marketing/pr_branding/groups?lang=ru"),
     ]
     found = {}
     timeout = aiohttp.ClientTimeout(total=18, connect=7)
