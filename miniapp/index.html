@@ -354,7 +354,7 @@ document.querySelectorAll(".order-filter").forEach(btn=>btn.addEventListener("cl
  document.querySelectorAll(".order-filter").forEach(x=>x.classList.toggle("active",x===btn));
  renderOrders();
 }));
-async function loadData(){
+async function loadDataInternal(){
   try{
     const data=await api("/miniapp/data");
     $("#adminTokenImport").classList.toggle("hidden",!data.is_admin);
@@ -471,6 +471,12 @@ async function loadData(){
     $("#availableBalance").textContent=money(balance);
     cachedOrders=data.orders||[];renderOrders();
   }catch(e){$("#ordersList").textContent="Не удалось загрузить данные. Открой приложение заново."}
+}
+let loadDataInFlight=null;
+function loadData(){
+  if(loadDataInFlight)return loadDataInFlight;
+  loadDataInFlight=loadDataInternal().finally(()=>{loadDataInFlight=null;});
+  return loadDataInFlight;
 }
 let adminCreditOperationKey=null;
 $("#creditBalanceButton").addEventListener("click",async()=>{
@@ -674,8 +680,10 @@ $("#openPaidCase").addEventListener("click",async()=>{
   }catch(e){const msg=e.message==="insufficient_balance"?"Для PREMIUM нужно 300 ₽ на балансе.":e.message==="case_out_of_stock"?"Сейчас нет доступных единиц Codex.":e.message==="premium_already_purchased"?"DIGITAL AI PREMIUM уже был получен на этом аккаунте.":"Не удалось оформить PREMIUM: "+e.message;result.textContent=msg;result.className="note error";await loadData();}
   finally{btn.disabled=false;btn.closest(".card").classList.remove("case-opening");}
 });
+let supportChatLoading=false;
 async function loadSupportChat(){
-  if(!activeSupportTicket)return;
+  if(!activeSupportTicket||supportChatLoading)return;
+  supportChatLoading=true;
   try{
     const data=await api("/miniapp/support/chat?ticket_id="+encodeURIComponent(activeSupportTicket));
     const area=$("#supportChatMessages");
@@ -695,6 +703,7 @@ async function loadSupportChat(){
     $("#sendSupport").disabled=data.status!=="open";
     if(nearBottom)area.scrollTop=area.scrollHeight;
   }catch(e){$("#supportChatStatus").textContent="Не удалось загрузить переписку: "+e.message;}
+  finally{supportChatLoading=false;}
 }
 $("#supportTicketSelect").addEventListener("change",async()=>{
   activeSupportTicket=$("#supportTicketSelect").value?Number($("#supportTicketSelect").value):null;
@@ -719,7 +728,7 @@ $("#sendSupport").addEventListener("click",async()=>{
   }catch(e){$("#supportResult").textContent=e.message==="ticket_closed"?"Это обращение закрыто. Создай новое.":"Не удалось отправить сообщение: "+e.message;}
   finally{btn.disabled=false;}
 });
-setInterval(()=>{if(activePage==="support"&&activeSupportTicket)loadSupportChat();},5000);
+setInterval(()=>{if(activePage==="support"&&activeSupportTicket)loadSupportChat();},8000);
 
 
 
