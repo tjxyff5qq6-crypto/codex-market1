@@ -985,6 +985,7 @@ $("#refreshPendingReviews").addEventListener("click",()=>{pendingReviewsLoaded=f
 $("#refreshAnalytics").addEventListener("click",loadAdminAnalytics);
 $("#saveAdminSettings").addEventListener("click",async()=>{const btn=$("#saveAdminSettings"),out=$("#adminSettingsResult"),price=Number($("#adminPrice").value),sales_enabled=$("#adminSalesEnabled").checked;if(!Number.isInteger(price)||price<1||price>1000000){out.textContent="Цена должна быть от 1 до 1 000 000 ₽.";out.className="note error";return;}if(!confirm("Сохранить цену "+money(price)+" и настройки продаж?"))return;btn.disabled=true;try{await api("/miniapp/admin/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,price,sales_enabled})});out.textContent="Настройки магазина сохранены.";out.className="note success";await loadAdminAnalytics();await loadData(true);}catch(e){out.textContent="Не удалось сохранить: "+e.message;out.className="note error";}finally{btn.disabled=false;}});
 setInterval(()=>{if(activePage==="shop"&&!$("#shopAdminPane").classList.contains("hidden")&&!$("#adminSystemPane").classList.contains("hidden"))loadAdminSystem();},15000);
+setInterval(()=>{if(activePage==="shop"&&!$("#shopAdminPane").classList.contains("hidden")&&!$("#adminToolsPane").classList.contains("hidden"))loadAdminTopups(true);},10000);
 
 loadData(true);
 </script>
