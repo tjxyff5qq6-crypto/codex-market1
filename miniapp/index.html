@@ -150,6 +150,31 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
  <button class="secondary" id="buyVipBank">🏦 Оплатить переводом</button>
  <div class="note" id="vipPurchaseMessage">Если VIP уже активен, новые 7 дней добавятся к текущему сроку.</div>
 </div>
+<div class="section" style="margin-top:18px">📘 ЦИФРОВЫЕ ПРОДУКТЫ</div>
+<div class="card digital-product-card">
+ <div class="eyebrow">PROMPT COLLECTION · 30</div>
+ <div class="name">PROMPT STARTER</div>
+ <div class="desc">30 универсальных промптов для повседневных задач, идей, общения и продуктивности.</div>
+ <div class="price-row"><div><div class="muted">Стоимость</div><div class="price">99 ₽</div></div><div class="pill">PDF · 30 промптов</div></div>
+ <button class="cta digital-buy" data-product="prompt_starter" data-method="balance">💳 Купить за 99 ₽ с баланса</button>
+ <button class="secondary digital-buy" data-product="prompt_starter" data-method="bank">🏦 Оплатить переводом</button>
+</div>
+<div class="card digital-product-card">
+ <div class="eyebrow">CODEX COLLECTION · 50</div>
+ <div class="name">CODEX MASTER</div>
+ <div class="desc">50 промптов для программирования, разработки, отладки и работы с Codex.</div>
+ <div class="price-row"><div><div class="muted">Стоимость</div><div class="price">149 ₽</div></div><div class="pill">PDF · 50 промптов</div></div>
+ <button class="cta digital-buy" data-product="codex_master" data-method="balance">💳 Купить за 149 ₽ с баланса</button>
+ <button class="secondary digital-buy" data-product="codex_master" data-method="bank">🏦 Оплатить переводом</button>
+</div>
+<div class="card digital-product-card">
+ <div class="eyebrow">AI COLLECTION · 100</div>
+ <div class="name">AI ULTIMATE</div>
+ <div class="desc">100 промптов для работы, учёбы, творчества, анализа и повседневных задач.</div>
+ <div class="price-row"><div><div class="muted">Стоимость</div><div class="price">199 ₽</div></div><div class="pill">PDF · 100 промптов</div></div>
+ <button class="cta digital-buy" data-product="ai_ultimate" data-method="balance">💳 Купить за 199 ₽ с баланса</button>
+ <button class="secondary digital-buy" data-product="ai_ultimate" data-method="bank">🏦 Оплатить переводом</button>
+</div>
 <p class="note">Оплата с внутреннего баланса или банковским переводом. Все заказы сохраняются в личном кабинете.</p>
 </div>
 <div id="shopReviewsPane" class="hidden"><div class="card"><div class="eyebrow">ОТЗЫВЫ ПОКУПАТЕЛЕЙ</div><div class="name">Мнение клиентов DIGITAL AI</div><div id="shopReviewsList" class="order-meta">Загрузка отзывов…</div></div></div>
@@ -809,6 +834,39 @@ async function purchaseVip(method){
 }
 $("#buyVipBalance").addEventListener("click",()=>purchaseVip("balance"));
 $("#buyVipBank").addEventListener("click",()=>purchaseVip("bank"));
+
+async function purchaseDigitalProduct(key, method, button){
+ const card=button.closest(".digital-product-card");
+ const buttons=[...card.querySelectorAll(".digital-buy")];
+ buttons.forEach(x=>x.disabled=true);
+ const original=button.textContent;button.textContent="Оформляем заказ…";
+ try{
+  const result=await api("/miniapp/digital-product/order",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,key,method,idempotency_key:makeIdempotencyKey()})});
+  currentOrder=result.order_id;
+  if(result.method==="balance"){
+   balance=Number(result.balance||0);$("#profileBalance").textContent=money(balance);
+   alert("Оплата прошла! PDF отправлен ботом в Telegram. Заказ №"+result.order_id);
+   tg?.HapticFeedback?.notificationOccurred("success");
+   await loadData(true);
+   show("orders");
+  }else{
+   $("#bankName").textContent=result.bank.name;$("#bankCard").textContent=result.bank.card;$("#bankRecipient").textContent=result.bank.recipient;
+   $("#bankOrder").textContent="#"+result.order_id;$("#bankTotal").textContent=money(result.total);
+   $("#receiptMessage").textContent="После перевода загрузи чек для подтверждения оплаты.";
+   show("payment");
+  }
+ }catch(e){
+  const message=e.message==="insufficient_balance"
+   ?"Недостаточно средств на балансе. Доступно: "+money(e.balance||balance)+"."
+   :e.message==="product_file_unavailable"
+    ?"Этот PDF пока не загружен. Попробуй позже или напиши в поддержку."
+    :"Не удалось оформить заказ: "+e.message;
+  alert(message);
+ }finally{
+  buttons.forEach(x=>x.disabled=false);button.textContent=original;
+ }
+}
+document.querySelectorAll(".digital-buy").forEach(button=>button.addEventListener("click",()=>purchaseDigitalProduct(button.dataset.product,button.dataset.method,button)));
 $("#continue").addEventListener("click",async()=>{
   checkoutIdempotencyKey=makeIdempotencyKey();
   method="balance";document.querySelectorAll(".method").forEach(x=>x.classList.toggle("active",x.dataset.method==="balance"));
