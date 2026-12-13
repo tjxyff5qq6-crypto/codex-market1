@@ -720,6 +720,33 @@ $("#sendSupport").addEventListener("click",async()=>{
 });
 setInterval(()=>{if(activePage==="support"&&activeSupportTicket)loadSupportChat();},5000);
 
+
+async function loadAdminAnalytics(){
+ const root=$("#analyticsSales");root.innerHTML='<div class="empty">Обновляем аналитику…</div>';
+ try{const {analytics:a}=await api("/miniapp/admin/analytics");
+ const tiles=[["Выручка всего",money(a.revenue_all)],["Сегодня",money(a.revenue_today)],["7 дней",money(a.revenue_week)],["30 дней",money(a.revenue_month)],["Средний чек",money(a.average_check)],["Продаж за 30 дней",a.sales_month]];
+ root.replaceChildren();tiles.forEach(([label,value])=>{const t=document.createElement("div");t.className="stat-tile";const s=document.createElement("small");s.textContent=label;const v=document.createElement("strong");v.textContent=value;t.append(s,v);root.append(t);});
+ const fill=(selector,items)=>{const box=$(selector);box.replaceChildren();items.forEach(([label,value])=>{const line=document.createElement("div");line.className="admin-line";const l=document.createElement("span");l.textContent=label;const v=document.createElement("strong");v.textContent=value;line.append(l,v);box.append(line);});};
+ fill("#analyticsOrders",[["Всего заказов",a.orders_all],["Выполнено",a.orders_done],["Новые",a.orders_new],["В обработке",a.orders_processing],["Готовы",a.orders_ready],["Отменены",a.orders_cancelled],["Пользователей",a.users],["Продаж сегодня / 7 дней",a.sales_today+" / "+a.sales_week]]);
+ fill("#analyticsLoyalty",[["Активных VIP",a.vip_users],["Сумма балансов",money(a.balances_total)],["Баллов на счетах",a.points_total],["Реферальных приглашений",a.referrals],["Начислено реферальных бонусов",a.rewarded_referrals]]);
+ fill("#analyticsEngagement",[["Промокоды всего / активных",a.promos_total+" / "+a.promos_active],["Использований промокодов",a.promo_uses],["Отзывов",a.reviews_total],["Средняя оценка",a.review_rating+" / 5"],["Открыто кейсов",a.cases_opened],["Codex на складе",a.stock_available],["Codex выдано",a.stock_delivered]]);
+ $("#adminPrice").value=a.price;$("#adminSalesEnabled").checked=a.sales_enabled;
+ }catch(e){root.textContent="Не удалось загрузить аналитику: "+e.message;}
+}
+async function loadAdminSystem(){
+ const root=$("#systemStatus");root.innerHTML='<div class="empty">Проверяем сервисы…</div>';
+ try{const s=await api("/miniapp/admin/system");const d=Math.floor(s.uptime_seconds/86400)+" д "+Math.floor(s.uptime_seconds%86400/3600)+" ч "+Math.floor(s.uptime_seconds%3600/60)+" мин";
+ const tiles=[["Приложение",s.service==="online"?"● Работает":"⚠ Ошибка"],["База данных",s.database==="connected"?"● Подключена":"⚠ Нет связи"],["Ответ БД",s.db_ms+" мс"],["Время работы",d],["Пул соединений",s.pool_size+" / "+s.pool_max],["Свободно соединений",s.pool_idle],["Codex на складе",s.stock],["Чеков ожидают",s.pending_receipts],["Оплачены, не завершены",s.pending_paid],["Ошибки за 24 ч",s.errors_24h]];
+ root.replaceChildren();tiles.forEach(([label,value])=>{const t=document.createElement("div");t.className="stat-tile";const l=document.createElement("small");l.textContent=label;const v=document.createElement("strong");v.textContent=value;t.append(l,v);root.append(t);});
+ $("#systemDetails").textContent=s.last_event?"Последнее событие: "+s.last_event.component+" · "+s.last_event.status+" · "+(s.last_event.details||"без деталей"):"Событий в журнале пока нет.";
+ $("#systemCheckedAt").textContent="Бот: @"+s.bot_username+" · Проверено: "+new Date(s.checked_at).toLocaleTimeString("ru-RU");
+ }catch(e){root.textContent="Состояние недоступно: "+e.message;$("#systemDetails").textContent="Проверь Render и подключение к базе данных.";}
+}
+document.querySelectorAll(".admin-tab").forEach(btn=>btn.addEventListener("click",()=>{const tab=btn.dataset.adminTab;document.querySelectorAll(".admin-tab").forEach(x=>x.classList.toggle("active",x===btn));$("#adminToolsPane").classList.toggle("hidden",tab!=="tools");$("#adminAnalyticsPane").classList.toggle("hidden",tab!=="analytics");$("#adminSystemPane").classList.toggle("hidden",tab!=="system");if(tab==="analytics")loadAdminAnalytics();if(tab==="system")loadAdminSystem();}));
+$("#refreshSystem").addEventListener("click",loadAdminSystem);
+$("#saveAdminSettings").addEventListener("click",async()=>{const btn=$("#saveAdminSettings"),out=$("#adminSettingsResult"),price=Number($("#adminPrice").value),sales_enabled=$("#adminSalesEnabled").checked;if(!Number.isInteger(price)||price<1||price>1000000){out.textContent="Цена должна быть от 1 до 1 000 000 ₽.";out.className="note error";return;}if(!confirm("Сохранить цену "+money(price)+" и настройки продаж?"))return;btn.disabled=true;try{await api("/miniapp/admin/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,price,sales_enabled})});out.textContent="Настройки магазина сохранены.";out.className="note success";await loadAdminAnalytics();await loadData();}catch(e){out.textContent="Не удалось сохранить: "+e.message;out.className="note error";}finally{btn.disabled=false;}});
+setInterval(()=>{if(activePage==="shop"&&!$("#shopAdminPane").classList.contains("hidden")&&!$("#adminSystemPane").classList.contains("hidden"))loadAdminSystem();},15000);
+
 loadData();
 </script>
 </body>
