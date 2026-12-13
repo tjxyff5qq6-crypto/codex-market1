@@ -251,10 +251,12 @@ function makeIdempotencyKey(){return window.crypto?.randomUUID?window.crypto.ran
 function updateCheckoutTotal(){const base=Math.max(0,quantity*unitPrice-promoDiscount);let use=method==="balance"?Number($("#pointsToUse")?.value||0):0;if(!Number.isSafeInteger(use)||use<0)use=0;$("#checkoutTotal").textContent=money(Math.max(0,base-use));$("#pointsMessage").textContent=use>0?"Будет списано "+use+" баллов. К оплате останется "+money(Math.max(0,base-use))+".":"Можно списать от 100 баллов при оплате с баланса. 1 балл = 1 ₽."}
 const money=n=>Number(n||0).toLocaleString("ru-RU")+" ₽";
 function show(page){
+  const pages=["shop","checkout","payment","orders","profile","perks","cases","support"];
+  if(!pages.includes(page))page="shop";
   activePage=page;
-  ["shop","checkout","payment","orders","profile","perks","notifications","cases","support"].forEach(id=>$("#"+id).classList.toggle("hidden",id!==page));
+  pages.forEach(id=>{const section=$("#"+id);if(section)section.classList.toggle("hidden",id!==page);});
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
-  if(page==="orders"||page==="profile"||page==="perks"||page==="notifications"||page==="cases"||page==="support")loadData();
+  if(["orders","profile","perks","cases","support"].includes(page))loadData();
 }
 async function api(path,options={}){
   if(!tg?.initData)throw new Error("Открой Mini App через Telegram-бота.");
