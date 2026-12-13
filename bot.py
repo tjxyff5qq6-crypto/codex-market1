@@ -984,6 +984,32 @@ async def init_db():
                 "INSERT INTO store_settings(setting_key, setting_value) VALUES('faq_seeded', 'true') ON CONFLICT(setting_key) DO UPDATE SET setting_value='true'"
             )
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS refund_requests (
+                id BIGSERIAL PRIMARY KEY,
+                order_id BIGINT NOT NULL REFERENCES store_orders(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL,
+                reason TEXT NOT NULL,
+                details TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending','approved','rejected','refunded')),
+                admin_id BIGINT,
+                admin_comment TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                refunded_at TIMESTAMPTZ
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_refund_requests_active_order
+            ON refund_requests(order_id)
+            WHERE status IN ('pending','approved','refunded')
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_refund_requests_status_created
+            ON refund_requests(status, created_at DESC)
+        """)
+
         # Добавляем новый пункт отдельно от одноразового начального заполнения,
         # чтобы он появился и в уже работающих базах данных.
         await conn.execute("""
@@ -4459,9 +4485,12 @@ async def miniapp_data_api(request):
         """, user_id)
         rows = await conn.fetch("""
             SELECT id, product_name, quantity, total_amount, subtotal_amount,
-                   discount_amount, promo_code, status, payment_method,
+                   discount_amount, promo_code, status, payment_method, paid_at,
                    created_at, receipt_file_id,
-                   EXISTS(SELECT 1 FROM reviews r WHERE r.order_id=store_orders.id) AS has_review
+                   EXISTS(SELECT 1 FROM reviews r WHERE r.order_id=store_orders.id) AS has_review,
+                   (SELECT rr.status FROM refund_requests rr
+                    WHERE rr.order_id=store_orders.id
+                    ORDER BY rr.id DESC LIMIT 1) AS refund_status
             FROM store_orders
             WHERE user_id = $1
             ORDER BY id DESC
@@ -4484,7 +4513,10 @@ async def miniapp_data_api(request):
             and row["status"] == "new"
             and row["receipt_file_id"] is None
         ),
-        "has_review": bool(row["has_review"])
+        "has_review": bool(row["has_review"]),
+        "refund_status": row["refund_status"],
+        "can_refund": bool(row["paid_at"] and row["payment_method"] in ("balance", "bank")
+                           and row["refund_status"] not in ("pending", "approved", "refunded"))
     } for row in rows]
 
     return web.json_response({
@@ -6341,6 +6373,203 @@ async def miniapp_faq_api(request):
     ]})
 
 
+async def miniapp_refund_request_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    try:
+        order_id = int(data.get("order_id", 0))
+    except (TypeError, ValueError):
+        order_id = 0
+    reason = str(data.get("reason", "")).strip()
+    details = str(data.get("details", "")).strip()
+    allowed_reasons = ("Не получил товар", "Техническая проблема", "Оплатил по ошибке", "Другое")
+    if order_id <= 0 or reason not in allowed_reasons or len(details) > 1500:
+        return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            order = await conn.fetchrow("""
+                SELECT id, user_id, product_name, total_amount, payment_method, paid_at
+                FROM store_orders WHERE id=$1 AND user_id=$2 FOR UPDATE
+            """, order_id, user_id)
+            if not order or not order["paid_at"] or order["payment_method"] not in ("balance", "bank"):
+                return web.json_response({"ok": False, "error": "order_not_eligible"}, status=409)
+            existing = await conn.fetchrow("""
+                SELECT id, status FROM refund_requests
+                WHERE order_id=$1 AND status IN ('pending','approved','refunded')
+                ORDER BY id DESC LIMIT 1
+            """, order_id)
+            if existing:
+                return web.json_response({"ok": False, "error": "refund_already_exists",
+                                          "request_id": int(existing["id"]),
+                                          "status": existing["status"]}, status=409)
+            request_id = await conn.fetchval("""
+                INSERT INTO refund_requests(order_id,user_id,reason,details)
+                VALUES($1,$2,$3,$4) RETURNING id
+            """, order_id, user_id, reason, details)
+    await notify_admins(
+        f"↩️ Новая заявка на возврат №{request_id}\n"
+        f"Заказ №{order_id} · пользователь {user_id} · {int(order['total_amount'] or 0)} ₽\n"
+        f"Причина: {reason}\n{details[:700]}\n"
+        "Откройте Центр управления → Возвраты."
+    )
+    return web.json_response({"ok": True, "request_id": int(request_id)})
+
+
+async def miniapp_admin_refunds_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    status_filter = request.query.get("status", "pending")
+    if status_filter not in ("pending", "approved", "rejected", "refunded", "all"):
+        status_filter = "pending"
+    async with pool.acquire() as conn:
+        if status_filter == "all":
+            rows = await conn.fetch("""
+                SELECT rr.id,rr.order_id,rr.user_id,rr.reason,rr.details,rr.status,
+                       rr.admin_comment,rr.created_at,rr.updated_at,rr.refunded_at,
+                       o.product_name,o.total_amount,o.payment_method,o.paid_at,
+                       u.username,u.first_name,u.last_name
+                FROM refund_requests rr JOIN store_orders o ON o.id=rr.order_id
+                LEFT JOIN telegram_users u ON u.user_id=rr.user_id
+                ORDER BY rr.id DESC LIMIT 100
+            """)
+        else:
+            rows = await conn.fetch("""
+                SELECT rr.id,rr.order_id,rr.user_id,rr.reason,rr.details,rr.status,
+                       rr.admin_comment,rr.created_at,rr.updated_at,rr.refunded_at,
+                       o.product_name,o.total_amount,o.payment_method,o.paid_at,
+                       u.username,u.first_name,u.last_name
+                FROM refund_requests rr JOIN store_orders o ON o.id=rr.order_id
+                LEFT JOIN telegram_users u ON u.user_id=rr.user_id
+                WHERE rr.status=$1 ORDER BY rr.id DESC LIMIT 100
+            """, status_filter)
+    return web.json_response({"ok": True, "requests": [{
+        "id": int(x["id"]), "order_id": int(x["order_id"]),
+        "user_id": int(x["user_id"]), "reason": x["reason"],
+        "details": x["details"] or "", "status": x["status"],
+        "admin_comment": x["admin_comment"] or "",
+        "created_at": x["created_at"].isoformat() if x["created_at"] else None,
+        "refunded_at": x["refunded_at"].isoformat() if x["refunded_at"] else None,
+        "product": x["product_name"], "amount": int(x["total_amount"] or 0),
+        "payment_method": x["payment_method"],
+        "username": x["username"] or "",
+        "name": " ".join(y for y in (x["first_name"],x["last_name"]) if y) or ""
+    } for x in rows]})
+
+
+async def miniapp_admin_refund_action_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    try:
+        request_id = int(data.get("request_id", 0))
+    except (TypeError, ValueError):
+        request_id = 0
+    action = data.get("action")
+    comment = str(data.get("comment", "")).strip()
+    if request_id <= 0 or action not in ("approve", "reject", "mark_refunded") or len(comment) > 500:
+        return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            rr = await conn.fetchrow("""
+                SELECT rr.id,rr.order_id,rr.user_id,rr.status,o.total_amount,o.payment_method
+                FROM refund_requests rr JOIN store_orders o ON o.id=rr.order_id
+                WHERE rr.id=$1 FOR UPDATE OF rr
+            """, request_id)
+            if not rr:
+                return web.json_response({"ok": False, "error": "refund_not_found"}, status=404)
+            if action == "reject":
+                if rr["status"] != "pending":
+                    return web.json_response({"ok": False, "error": "already_processed"}, status=409)
+                await conn.execute("""
+                    UPDATE refund_requests SET status='rejected',admin_id=$2,
+                        admin_comment=$3,updated_at=NOW() WHERE id=$1
+                """, request_id, admin_id, comment)
+            elif action == "approve":
+                if rr["status"] != "pending":
+                    return web.json_response({"ok": False, "error": "already_processed"}, status=409)
+                if rr["payment_method"] == "balance":
+                    amount = int(rr["total_amount"] or 0)
+                    if amount <= 0:
+                        return web.json_response({"ok": False, "error": "invalid_refund_amount"}, status=409)
+                    await conn.execute("""
+                        INSERT INTO user_balances(user_id,balance) VALUES($1,0)
+                        ON CONFLICT(user_id) DO NOTHING
+                    """, rr["user_id"])
+                    new_balance = await conn.fetchval("""
+                        UPDATE user_balances SET balance=balance+$2,updated_at=NOW()
+                        WHERE user_id=$1 RETURNING balance
+                    """, rr["user_id"], amount)
+                    await conn.execute("""
+                        INSERT INTO balance_transactions
+                            (user_id,amount,transaction_type,status,description,completed_at)
+                        VALUES($1,$2,'refund','completed',$3,NOW())
+                    """, rr["user_id"], amount, f"Возврат по заказу №{rr['order_id']}")
+                    await conn.execute("""
+                        UPDATE refund_requests SET status='refunded',admin_id=$2,
+                            admin_comment=$3,updated_at=NOW(),refunded_at=NOW()
+                        WHERE id=$1
+                    """, request_id, admin_id, comment)
+                    await conn.execute("""
+                        INSERT INTO admin_audit_log(admin_id,action,details)
+                        VALUES($1,'refund_balance', $2)
+                    """, admin_id, f"refund_id={request_id}; order_id={rr['order_id']}; user_id={rr['user_id']}; amount={amount}")
+                    result_status = "refunded"
+                else:
+                    await conn.execute("""
+                        UPDATE refund_requests SET status='approved',admin_id=$2,
+                            admin_comment=$3,updated_at=NOW() WHERE id=$1
+                    """, request_id, admin_id, comment)
+                    await conn.execute("""
+                        INSERT INTO admin_audit_log(admin_id,action,details)
+                        VALUES($1,'refund_approved_bank',$2)
+                    """, admin_id, f"refund_id={request_id}; order_id={rr['order_id']}; user_id={rr['user_id']}")
+                    result_status = "approved"
+            else:
+                if rr["status"] != "approved" or rr["payment_method"] != "bank":
+                    return web.json_response({"ok": False, "error": "refund_not_ready_for_completion"}, status=409)
+                await conn.execute("""
+                    UPDATE refund_requests SET status='refunded',admin_id=$2,
+                        admin_comment=CASE WHEN $3='' THEN admin_comment ELSE $3 END,
+                        updated_at=NOW(),refunded_at=NOW() WHERE id=$1
+                """, request_id, admin_id, comment)
+                await conn.execute("""
+                    INSERT INTO admin_audit_log(admin_id,action,details)
+                    VALUES($1,'refund_bank_completed',$2)
+                """, admin_id, f"refund_id={request_id}; order_id={rr['order_id']}; user_id={rr['user_id']}; amount={int(rr['total_amount'] or 0)}")
+                result_status = "refunded"
+    try:
+        if action == "reject":
+            await bot.send_message(rr["user_id"], f"❌ Заявка на возврат №{request_id} по заказу №{rr['order_id']} отклонена." + (f"\nКомментарий: {comment}" if comment else ""))
+        elif action == "approve" and rr["payment_method"] == "bank":
+            await bot.send_message(rr["user_id"], f"✅ Заявка на возврат №{request_id} одобрена. Возврат банковским переводом будет обработан администратором отдельно.")
+        elif action in ("approve", "mark_refunded") and rr["payment_method"] == "balance":
+            balance_now = await pool.fetchval("SELECT balance FROM user_balances WHERE user_id=$1", rr["user_id"])
+            await bot.send_message(rr["user_id"], f"💰 Возврат по заказу №{rr['order_id']} выполнен. Сумма: {int(rr['total_amount'] or 0)} ₽. Баланс: {int(balance_now or 0)} ₽.")
+        elif action == "mark_refunded":
+            await bot.send_message(rr["user_id"], f"💰 Возврат по заказу №{rr['order_id']} отмечен как выполненный.")
+    except Exception:
+        logging.exception("Could not notify user about refund request %s", request_id)
+    return web.json_response({"ok": True, "status": result_status if action != "reject" else "rejected"})
+
+
 async def miniapp_admin_faq_api(request):
     admin_id = validate_telegram_init_data(request.query.get("initData", ""))
     if admin_id is None:
@@ -6696,6 +6925,9 @@ app.router.add_get("/miniapp/admin/support/tickets", miniapp_admin_support_ticke
 app.router.add_post("/miniapp/admin/support/tickets/action", miniapp_admin_support_ticket_action_api)
 app.router.add_get("/miniapp/admin/topups", miniapp_admin_topups_api)
 app.router.add_post("/miniapp/admin/topups/action", miniapp_admin_topup_action_api)
+app.router.add_post("/miniapp/refunds", miniapp_refund_request_api)
+app.router.add_get("/miniapp/admin/refunds", miniapp_admin_refunds_api)
+app.router.add_post("/miniapp/admin/refunds/action", miniapp_admin_refund_action_api)
 app.router.add_get("/miniapp/faq", miniapp_faq_api)
 app.router.add_get("/miniapp/admin/faq", miniapp_admin_faq_api)
 app.router.add_post("/miniapp/admin/faq/manage", miniapp_admin_faq_manage_api)
