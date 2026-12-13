@@ -959,6 +959,15 @@ async def init_db():
             ADD COLUMN IF NOT EXISTS receipt_submitted_at TIMESTAMPTZ
         """)
 
+        await conn.execute("""
+            ALTER TABLE support_tickets
+            ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ
+        """)
+        await conn.execute("""
+            ALTER TABLE support_tickets
+            ADD COLUMN IF NOT EXISTS closed_by BIGINT
+        """)
+
         # Эти операции должны выполняться при каждом запуске, а не только при миграции.
         if OWNER_ADMIN_ID is not None:
             await conn.execute("""
@@ -5928,6 +5937,107 @@ async def miniapp_admin_users_manage_api(request):
 
 
 
+async def miniapp_admin_support_tickets_api(request):
+    admin_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    status_filter = request.query.get("status", "all")
+    if status_filter not in ("all", "open", "closed"):
+        status_filter = "all"
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT st.id, st.user_id, st.message, st.status, st.priority,
+                   st.created_at, st.updated_at, st.closed_at, st.closed_by,
+                   tu.username, tu.first_name, tu.last_name,
+                   last_msg.message AS last_message,
+                   last_msg.sender_type AS last_sender
+            FROM support_tickets st
+            LEFT JOIN telegram_users tu ON tu.user_id=st.user_id
+            LEFT JOIN LATERAL (
+                SELECT message, sender_type
+                FROM support_messages
+                WHERE ticket_id=st.id
+                ORDER BY id DESC LIMIT 1
+            ) last_msg ON TRUE
+            WHERE ($1='all' OR st.status=$1)
+            ORDER BY (st.status='open') DESC, st.priority DESC,
+                     st.updated_at DESC NULLS LAST, st.id DESC
+            LIMIT 100
+        """, status_filter)
+    return web.json_response({"ok": True, "tickets": [{
+        "id": int(r["id"]), "user_id": int(r["user_id"]),
+        "username": r["username"],
+        "name": " ".join(x for x in (r["first_name"], r["last_name"]) if x),
+        "status": r["status"], "priority": bool(r["priority"]),
+        "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+        "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
+        "closed_at": r["closed_at"].isoformat() if r["closed_at"] else None,
+        "closed_by": int(r["closed_by"]) if r["closed_by"] else None,
+        "last_message": r["last_message"] or r["message"] or "",
+        "last_sender": r["last_sender"] or "user"
+    } for r in rows]})
+
+
+async def miniapp_admin_support_ticket_action_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    try:
+        ticket_id = int(data.get("ticket_id", 0))
+    except (TypeError, ValueError):
+        ticket_id = 0
+    action = data.get("action")
+    if ticket_id <= 0 or action not in ("close", "reopen"):
+        return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
+    target_status = "closed" if action == "close" else "open"
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            ticket = await conn.fetchrow("""
+                UPDATE support_tickets
+                SET status=$1,
+                    closed_at=CASE WHEN $1='closed' THEN NOW() ELSE NULL END,
+                    closed_by=CASE WHEN $1='closed' THEN $2 ELSE NULL END,
+                    updated_at=NOW()
+                WHERE id=$3 AND status IS DISTINCT FROM $1
+                RETURNING id, user_id
+            """, target_status, admin_id, ticket_id)
+            if not ticket:
+                exists = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM support_tickets WHERE id=$1)", ticket_id)
+                if not exists:
+                    return web.json_response({"ok": False, "error": "ticket_not_found"}, status=404)
+                return web.json_response({"ok": False, "error": "already_in_this_status"}, status=409)
+            await conn.execute(
+                "INSERT INTO admin_audit_log(admin_id, action, details) VALUES($1,$2,$3)",
+                admin_id, "support_ticket_" + action, f"ticket_id={ticket_id}; user_id={ticket['user_id']}"
+            )
+    user_id = int(ticket["user_id"])
+    if action == "close":
+        title, body = "Обращение закрыто", f"Обращение №{ticket_id} закрыто поддержкой. Если вопрос не решён, можно написать в поддержку и создать новое обращение."
+        telegram_text = f"✅ Обращение №{ticket_id} закрыто поддержкой. Если вопрос не решён, создай новое обращение в Mini App."
+    else:
+        title, body = "Обращение возобновлено", f"Обращение №{ticket_id} снова открыто. Поддержка продолжит работу."
+        telegram_text = f"↩️ Обращение №{ticket_id} снова открыто. Можешь продолжить переписку в Mini App."
+    try:
+        await add_user_notification(user_id, title, body)
+    except Exception:
+        logging.exception("Не удалось создать уведомление о статусе обращения")
+    try:
+        await bot.send_message(user_id, telegram_text)
+    except Exception:
+        logging.info("Не удалось отправить Telegram-уведомление о статусе обращения пользователю %s", user_id)
+    return web.json_response({"ok": True, "ticket_id": ticket_id, "status": target_status})
+
+
 async def miniapp_admin_topups_api(request):
     admin_id = validate_telegram_init_data(request.query.get("initData", ""))
     if admin_id is None:
@@ -6257,6 +6367,8 @@ app.router.add_get("/miniapp/admin/users", miniapp_admin_users_api)
 app.router.add_get("/miniapp/admin/customers", miniapp_admin_customers_api)
 app.router.add_post("/miniapp/admin/customers/manage", miniapp_admin_customer_manage_api)
 app.router.add_post("/miniapp/admin/users/manage", miniapp_admin_users_manage_api)
+app.router.add_get("/miniapp/admin/support/tickets", miniapp_admin_support_tickets_api)
+app.router.add_post("/miniapp/admin/support/tickets/action", miniapp_admin_support_ticket_action_api)
 app.router.add_get("/miniapp/admin/topups", miniapp_admin_topups_api)
 app.router.add_post("/miniapp/admin/topups/action", miniapp_admin_topup_action_api)
 app.router.add_get("/miniapp/admin/reviews", miniapp_admin_reviews_api)
