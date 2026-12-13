@@ -1148,7 +1148,14 @@ async function loadAdminPromos(){
     try{await api("/miniapp/admin/promos/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"toggle",code:item.code})});await loadAdminPromos();}
     catch(e){alert("Не удалось изменить промокод: "+e.message);toggle.disabled=false;}
    });
-   actions.append(edit,toggle);card.append(head,meta,actions);root.append(card);
+   const del=document.createElement("button");del.className="secondary";del.textContent="🗑 Удалить навсегда";del.style.borderColor="rgba(255,90,90,.45)";
+   del.addEventListener("click",async()=>{
+    if(!confirm("Удалить промокод "+item.code+" НАВСЕГДА? Он исчезнет из списка и перестанет применяться. История использований и сведения в старых заказах сохранятся. Это действие нельзя отменить."))return;
+    del.disabled=true;
+    try{await api("/miniapp/admin/promos/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"delete",code:item.code})});await loadAdminPromos();}
+    catch(e){alert("Не удалось удалить промокод: "+e.message);del.disabled=false;}
+   });
+   actions.append(edit,toggle,del);card.append(head,meta,actions);root.append(card);
   });
  }catch(e){root.textContent="Не удалось загрузить промокоды: "+e.message;}
 }
@@ -1182,7 +1189,7 @@ async function loadAdminAuditLog(){
    refund_balance:"Возврат средств на внутренний баланс",refund_balance_completed:"Возврат средств на внутренний баланс",
    refund_approved_bank:"Одобрение банковского возврата",refund_bank_completed:"Банковский возврат выполнен",
    faq_create:"Создание вопроса FAQ",faq_update:"Изменение вопроса FAQ",faq_toggle:"Изменение статуса FAQ",faq_delete:"Удаление вопроса FAQ",
-   promo_create:"Создание промокода",promo_update:"Редактирование промокода",promo_toggle:"Изменение статуса промокода",
+   promo_create:"Создание промокода",promo_update:"Редактирование промокода",promo_toggle:"Изменение статуса промокода",promo_delete:"Удаление промокода",
    review_approved:"Публикация отзыва",review_rejected:"Отклонение отзыва",
    clear_error_log:"Очистка журнала ошибок",paid_case_toggle:"Изменение доступности платного кейса",
    special_offer_created:"Создание специального предложения",miniapp_store_settings:"Изменение настроек магазина",
