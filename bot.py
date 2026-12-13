@@ -5253,7 +5253,7 @@ async def miniapp_data_api(request):
         "quantity": 1,
         "total": int(row["amount"] or 0),
         "status": (
-            "Чек отправлен · На проверке"
+            "На проверке"
             if row["status"] == "pending" and row["receipt_submitted_at"]
             else topup_status_labels.get(row["status"], row["status"])
         ),
