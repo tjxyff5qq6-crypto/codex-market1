@@ -6708,7 +6708,11 @@ async def miniapp_admin_pr_api(request):
     async with pool.acquire() as conn:
         rows = await conn.fetch("""
             SELECT id,title,message,status,scheduled_at,published_at,
-                   tracking_code,clicks,starts,last_error,created_at
+                   tracking_code,clicks,starts,last_error,created_at,
+                   (SELECT COUNT(*) FROM pr_chat_deliveries d
+                    WHERE d.campaign_id=pr_campaigns.id AND d.status='sent') AS chat_sent,
+                   (SELECT COUNT(*) FROM pr_chat_deliveries d
+                    WHERE d.campaign_id=pr_campaigns.id AND d.status='failed') AS chat_failed
             FROM pr_campaigns
             WHERE admin_id=$1
             ORDER BY created_at DESC
@@ -6723,6 +6727,7 @@ async def miniapp_admin_pr_api(request):
             "tracking_code": row["tracking_code"],
             "tracking_url": f"{PUBLIC_URL}/pr/{row['tracking_code']}",
             "clicks": int(row["clicks"]), "starts": int(row["starts"]),
+            "chat_sent": int(row["chat_sent"]), "chat_failed": int(row["chat_failed"]),
             "last_error": row["last_error"],
             "created_at": row["created_at"].isoformat() if row["created_at"] else None
         } for row in rows
@@ -6771,6 +6776,11 @@ async def miniapp_admin_pr_chats_manage_api(request):
     action = data.get("action")
     if action == "add":
         chat_ref = str(data.get("chat_ref", "")).strip()
+        if "t.me/" in chat_ref:
+            public_part = chat_ref.split("t.me/", 1)[1].split("?", 1)[0].strip("/")
+            if public_part.startswith("+") or public_part.startswith("joinchat/"):
+                return web.json_response({"ok": False, "error": "invite_link_not_supported_add_bot_first"}, status=400)
+            chat_ref = "@" + public_part.split("/", 1)[0].lstrip("@")
         if not chat_ref or len(chat_ref) > 100:
             return web.json_response({"ok": False, "error": "chat_reference_required"}, status=400)
         if data.get("permission_confirmed") is not True:
