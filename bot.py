@@ -1126,6 +1126,55 @@ async def init_db():
             ADD COLUMN IF NOT EXISTS closed_by BIGINT
         """)
 
+        # DIGITAL PASS: серверный сезон и ежедневные начисления XP.
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS digital_pass_seasons (
+                id BIGSERIAL PRIMARY KEY,
+                title TEXT NOT NULL DEFAULT 'DIGITAL PASS',
+                starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                ends_at TIMESTAMPTZ NOT NULL,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_digital_pass_one_active
+            ON digital_pass_seasons(is_active) WHERE is_active=TRUE
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS digital_pass_progress (
+                user_id BIGINT NOT NULL,
+                season_id BIGINT NOT NULL REFERENCES digital_pass_seasons(id),
+                xp INTEGER NOT NULL DEFAULT 0 CHECK (xp >= 0),
+                premium_unlocked BOOLEAN NOT NULL DEFAULT FALSE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY(user_id, season_id)
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS digital_pass_daily_claims (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                season_id BIGINT NOT NULL REFERENCES digital_pass_seasons(id),
+                task_day DATE NOT NULL,
+                xp INTEGER NOT NULL DEFAULT 20,
+                claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(user_id, season_id, task_day)
+            )
+        """)
+        await conn.execute("""
+            INSERT INTO digital_pass_seasons(title, starts_at, ends_at, is_active)
+            SELECT 'DIGITAL PASS', NOW(), NOW() + INTERVAL '30 days', TRUE
+            WHERE NOT EXISTS (
+                SELECT 1 FROM digital_pass_seasons
+                WHERE is_active=TRUE AND ends_at>NOW()
+            )
+        """)
+        await conn.execute("""
+            UPDATE digital_pass_seasons SET is_active=FALSE
+            WHERE is_active=TRUE AND ends_at<=NOW()
+        """)
+
         # Эти операции должны выполняться при каждом запуске, а не только при миграции.
         if OWNER_ADMIN_ID is not None:
             await conn.execute("""
@@ -4536,6 +4585,102 @@ async def miniapp_club_redeem_api(request):
     })
 
 
+async def miniapp_pass_api(request):
+    user_id = validate_telegram_init_data(request.query.get("initData", ""))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(731904262)")
+                season = await conn.fetchrow("""
+                    SELECT id, title, starts_at, ends_at
+                    FROM digital_pass_seasons
+                    WHERE is_active=TRUE AND ends_at>NOW()
+                    ORDER BY id DESC LIMIT 1
+                """)
+                if not season:
+                    await conn.execute("""
+                        UPDATE digital_pass_seasons SET is_active=FALSE
+                        WHERE is_active=TRUE
+                    """)
+                    season = await conn.fetchrow("""
+                        INSERT INTO digital_pass_seasons(title, starts_at, ends_at)
+                        VALUES('DIGITAL PASS', NOW(), NOW() + INTERVAL '30 days')
+                        RETURNING id, title, starts_at, ends_at
+                    """)
+                season_id = int(season["id"])
+                await conn.execute("""
+                    INSERT INTO digital_pass_progress(user_id, season_id)
+                    VALUES($1, $2) ON CONFLICT(user_id, season_id) DO NOTHING
+                """, user_id, season_id)
+
+                # Ежедневный вход засчитывается один раз по UTC-дате.
+                daily_xp = await conn.fetchval("""
+                    INSERT INTO digital_pass_daily_claims(user_id, season_id, task_day, xp)
+                    VALUES($1, $2, (NOW() AT TIME ZONE 'UTC')::date, 20)
+                    ON CONFLICT(user_id, season_id, task_day) DO NOTHING
+                    RETURNING xp
+                """, user_id, season_id)
+                if daily_xp:
+                    await conn.execute("""
+                        UPDATE digital_pass_progress
+                        SET xp=xp+$3, updated_at=NOW()
+                        WHERE user_id=$1 AND season_id=$2
+                    """, user_id, season_id, int(daily_xp))
+
+                progress = await conn.fetchrow("""
+                    SELECT xp, premium_unlocked
+                    FROM digital_pass_progress
+                    WHERE user_id=$1 AND season_id=$2
+                """, user_id, season_id)
+                claimed_today = bool(await conn.fetchval("""
+                    SELECT EXISTS(
+                        SELECT 1 FROM digital_pass_daily_claims
+                        WHERE user_id=$1 AND season_id=$2
+                          AND task_day=(NOW() AT TIME ZONE 'UTC')::date
+                    )
+                """, user_id, season_id))
+                completed_orders = int(await conn.fetchval("""
+                    SELECT COUNT(*) FROM store_orders
+                    WHERE user_id=$1 AND status='done'
+                      AND paid_at >= $2
+                """, user_id, season["starts_at"]) or 0)
+                referrals = int(await conn.fetchval("""
+                    SELECT COUNT(*) FROM user_profiles
+                    WHERE referred_by=$1 AND referral_rewarded=TRUE
+                      AND created_at >= $2
+                """, user_id, season["starts_at"]) or 0)
+
+        xp = int(progress["xp"] or 0)
+        level = min(30, xp // 100 + 1)
+        level_xp = xp % 100 if level < 30 else 100
+        return web.json_response({
+            "ok": True,
+            "season": {
+                "id": season_id, "title": season["title"],
+                "starts_at": season["starts_at"].isoformat(),
+                "ends_at": season["ends_at"].isoformat()
+            },
+            "progress": {
+                "xp": xp, "level": level, "level_xp": level_xp,
+                "premium_unlocked": bool(progress["premium_unlocked"]),
+                "daily_claimed": claimed_today
+            },
+            "tasks": [
+                {"key": "daily_login", "title": "Ежедневный вход", "description": "Открой Mini App один раз в день.", "xp": 20, "done": claimed_today},
+                {"key": "completed_order", "title": "Покупка в магазине", "description": "Завершённые заказы в этом сезоне: " + str(completed_orders), "xp": 100, "done": completed_orders > 0},
+                {"key": "referral", "title": "Пригласи покупателя", "description": "Награждённых приглашённых в этом сезоне: " + str(referrals), "xp": 150, "done": referrals > 0}
+            ],
+            "premium_price": 399,
+            "max_level": 30
+        })
+    except Exception:
+        logging.exception("DIGITAL PASS load failed")
+        return web.json_response({"ok": False, "error": "pass_load_failed"}, status=500)
+
+
 async def miniapp_data_api(request):
     user_id = validate_telegram_init_data(request.query.get("initData", ""))
     if user_id is None:
@@ -7377,6 +7522,7 @@ app = web.Application(client_max_size=12 * 1024 * 1024, middlewares=[customer_ac
 app.router.add_get("/", health)
 app.router.add_get("/health", health_check)
 app.router.add_get("/miniapp/data", miniapp_data_api)
+app.router.add_get("/miniapp/pass", miniapp_pass_api)
 app.router.add_get("/miniapp/admin/analytics", miniapp_admin_analytics_api)
 app.router.add_get("/miniapp/admin/system", miniapp_admin_system_api)
 app.router.add_get("/miniapp/admin/audit-log", miniapp_admin_audit_log_api)
