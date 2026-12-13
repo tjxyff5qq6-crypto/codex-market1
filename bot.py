@@ -615,6 +615,17 @@ async def init_db():
             )
         """)
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS special_offers (
+                id BIGSERIAL PRIMARY KEY,
+                promo_code TEXT NOT NULL UNIQUE REFERENCES promo_codes(code) ON DELETE CASCADE,
+                badge TEXT NOT NULL CHECK (badge IN ('ВЫГОДНО', 'СКИДКА')),
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS user_profiles (
                 user_id BIGINT PRIMARY KEY, referred_by BIGINT,
                 referral_rewarded BOOLEAN NOT NULL DEFAULT FALSE,
@@ -4064,7 +4075,18 @@ async def miniapp_data_api(request):
         paid_total = await conn.fetchval("SELECT COALESCE(SUM(total_amount), 0) FROM store_orders WHERE user_id=$1 AND paid_at IS NOT NULL", user_id)
         referral_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1", user_id)
         referral_rewarded_count = await conn.fetchval("SELECT COUNT(*) FROM user_profiles WHERE referred_by=$1 AND referral_rewarded=TRUE", user_id)
-        notification_rows = await conn.fetch("SELECT title, body, is_read FROM user_notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 10", user_id)
+        notification_rows = await conn.fetch("SELECT id, title, body, is_read, created_at FROM user_notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 50", user_id)
+        offer_rows = await conn.fetch("""
+            SELECT o.id, o.badge, o.title, o.description, o.promo_code,
+                   p.discount_percent, p.expires_at
+            FROM special_offers o
+            JOIN promo_codes p ON p.code=o.promo_code
+            WHERE o.is_active=TRUE AND p.is_active=TRUE
+              AND (p.expires_at IS NULL OR p.expires_at>NOW())
+              AND p.uses_count<p.max_uses
+            ORDER BY o.id DESC
+            LIMIT 20
+        """)
         case_rows = await conn.fetch("""
             SELECT case_type, reward_label, reward_amount, order_id, created_at
             FROM case_openings WHERE user_id=$1 ORDER BY id DESC LIMIT 20
@@ -4148,7 +4170,18 @@ async def miniapp_data_api(request):
             "reward": 50,
             "link": "https://t.me/" + (await bot.get_me()).username + "?start=ref_" + str(user_id)
         },
-        "notifications": [{"title": row["title"], "body": row["body"], "is_read": row["is_read"]} for row in notification_rows],
+        "notifications": [{
+            "id": int(row["id"]), "title": row["title"], "body": row["body"],
+            "is_read": bool(row["is_read"]),
+            "created_at": row["created_at"].isoformat() if row["created_at"] else None
+        } for row in notification_rows],
+        "unread_notifications": sum(1 for row in notification_rows if not row["is_read"]),
+        "special_offers": [{
+            "id": int(row["id"]), "badge": row["badge"], "title": row["title"],
+            "description": row["description"], "promo_code": row["promo_code"],
+            "discount_percent": int(row["discount_percent"]),
+            "expires_at": row["expires_at"].isoformat() if row["expires_at"] else None
+        } for row in offer_rows],
         "cases": {
             "daily_available": not bool(daily_case_used),
             "paid_price": 300,
@@ -4170,6 +4203,131 @@ async def miniapp_data_api(request):
             "recipient": "IVAN IVANOV"
         }
     })
+
+
+
+
+async def miniapp_notifications_read_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    user_id = validate_telegram_init_data(data.get("initData"))
+    if user_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    notification_id = data.get("notification_id")
+    async with pool.acquire() as conn:
+        if notification_id is None:
+            updated = await conn.execute(
+                "UPDATE user_notifications SET is_read=TRUE WHERE user_id=$1 AND is_read=FALSE",
+                user_id
+            )
+        else:
+            try:
+                notification_id = int(notification_id)
+            except (TypeError, ValueError):
+                return web.json_response({"ok": False, "error": "invalid_notification_id"}, status=400)
+            updated = await conn.execute(
+                "UPDATE user_notifications SET is_read=TRUE WHERE id=$1 AND user_id=$2",
+                notification_id, user_id
+            )
+    return web.json_response({"ok": True, "updated": updated})
+
+
+async def miniapp_admin_offer_create_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    title = data.get("title")
+    description = data.get("description")
+    badge = data.get("badge")
+    try:
+        discount = int(data.get("discount_percent"))
+        days = int(data.get("duration_days"))
+        max_uses = int(data.get("max_uses"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_offer"}, status=400)
+    if (not isinstance(title, str) or not 2 <= len(title.strip()) <= 80
+            or not isinstance(description, str) or not 2 <= len(description.strip()) <= 300
+            or badge not in ("ВЫГОДНО", "СКИДКА")
+            or not 1 <= discount <= 90 or not 1 <= days <= 90
+            or not 1 <= max_uses <= 100000):
+        return web.json_response({"ok": False, "error": "invalid_offer"}, status=400)
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            promo_code = None
+            for _ in range(5):
+                candidate = "DAI" + secrets.token_hex(4).upper()
+                inserted = await conn.fetchval("""
+                    INSERT INTO promo_codes(code, discount_percent, max_uses, expires_at, product_key)
+                    VALUES($1, $2, $3, NOW() + ($4 * INTERVAL '1 day'), 'codex')
+                    ON CONFLICT(code) DO NOTHING RETURNING code
+                """, candidate, discount, max_uses, days)
+                if inserted:
+                    promo_code = inserted
+                    break
+            if not promo_code:
+                raise RuntimeError("Could not create unique special offer code")
+            offer_id = await conn.fetchval("""
+                INSERT INTO special_offers(promo_code, badge, title, description)
+                VALUES($1, $2, $3, $4) RETURNING id
+            """, promo_code, badge, title.strip(), description.strip())
+            recipients = await conn.fetchval("SELECT COUNT(*) FROM telegram_users")
+            await conn.execute("""
+                INSERT INTO user_notifications(user_id, title, body)
+                SELECT user_id, $1, $2 FROM telegram_users
+            """, "🎁 Новое специальное предложение",
+                f"{badge}: {title.strip()}. Скидка {discount}% на Codex. Промокод: {promo_code}. Действует {days} дн.")
+            await conn.execute("""
+                INSERT INTO admin_audit_log(admin_id, action, details)
+                VALUES($1, 'special_offer_created', $2)
+            """, admin_id, f"offer_id={offer_id}; code={promo_code}; discount={discount}%")
+    return web.json_response({
+        "ok": True, "offer_id": int(offer_id), "promo_code": promo_code,
+        "recipients": int(recipients or 0), "discount_percent": discount
+    })
+
+
+async def miniapp_admin_offer_toggle_api(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+    admin_id = validate_telegram_init_data(data.get("initData"))
+    if admin_id is None:
+        return web.json_response({"ok": False, "error": "telegram_auth_failed"}, status=401)
+    if admin_id not in ADMIN_IDS:
+        return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+    try:
+        offer_id = int(data.get("offer_id"))
+        enabled = bool(data.get("enabled"))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "invalid_offer"}, status=400)
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("""
+            UPDATE special_offers SET is_active=$2
+            WHERE id=$1 RETURNING promo_code
+        """, offer_id, enabled)
+        if row:
+            await conn.execute(
+                "UPDATE promo_codes SET is_active=$2 WHERE code=$1",
+                row["promo_code"], enabled
+            )
+    if not row:
+        return web.json_response({"ok": False, "error": "offer_not_found"}, status=404)
+    return web.json_response({"ok": True, "enabled": enabled})
 
 
 async def miniapp_promo_api(request):
@@ -5037,6 +5195,9 @@ app = web.Application(client_max_size=12 * 1024 * 1024)
 app.router.add_get("/", health)
 app.router.add_get("/health", health_check)
 app.router.add_get("/miniapp/data", miniapp_data_api)
+app.router.add_post("/miniapp/notifications/read", miniapp_notifications_read_api)
+app.router.add_post("/miniapp/admin/offers", miniapp_admin_offer_create_api)
+app.router.add_post("/miniapp/admin/offers/toggle", miniapp_admin_offer_toggle_api)
 app.router.add_post("/miniapp/promo", miniapp_promo_api)
 app.router.add_post("/miniapp/order", miniapp_order_api)
 app.router.add_post("/miniapp/receipt", miniapp_receipt_api)
