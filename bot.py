@@ -21,7 +21,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.dispatcher.event.bases import SkipHandler
 
 from aiogram.types import (
-    Message, CallbackQuery, Update, WebAppInfo,
+    Message, CallbackQuery, Update, WebAppInfo, MenuButtonWebApp,
     InlineKeyboardMarkup, InlineKeyboardButton,
     LabeledPrice, PreCheckoutQuery, BufferedInputFile
 )
@@ -6121,6 +6121,16 @@ async def on_startup(app):
     stage_started = time.monotonic()
     me = await bot.get_me()
     BOT_USERNAME = me.username or ""
+
+    stage_started = time.monotonic()
+    await bot.set_chat_menu_button(
+        menu_button=MenuButtonWebApp(
+            text="🚀 DIGITAL AI",
+            web_app=WebAppInfo(url=f"{PUBLIC_URL}/app")
+        )
+    )
+    logging.info("STARTUP: кнопка Mini App настроена за %.2f сек.",
+                 time.monotonic() - stage_started)
     logging.info("STARTUP: bot.get_me завершён за %.2f сек. (общее %.2f сек.)",
                  time.monotonic() - stage_started,
                  time.monotonic() - startup_started)
