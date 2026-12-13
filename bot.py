@@ -115,7 +115,46 @@ async def audit_admin_action(admin_id: int, action: str, details: str = ''):
 
 
 async def fulfill_paid_order(order_id: int):
-    """Allocate encrypted stock once; never allocate tokens twice for one order."""
+    """Allocate stock or deliver the digital product exactly after payment."""
+    async with pool.acquire() as conn:
+        digital_order = await conn.fetchrow(
+            "SELECT id,user_id,product_key,product_name,total_amount,paid_at,status FROM store_orders WHERE id=$1",
+            order_id
+        )
+    if not digital_order or not digital_order["paid_at"]:
+        return False
+    if digital_order["product_key"] in DIGITAL_PRODUCTS:
+        if digital_order["status"] == "done":
+            return True
+        async with pool.acquire() as conn:
+            product_file_id = await conn.fetchval(
+                "SELECT file_id FROM digital_product_files WHERE product_key=$1",
+                digital_order["product_key"]
+            )
+        if not product_file_id:
+            async with pool.acquire() as conn:
+                await conn.execute("UPDATE store_orders SET status='processing',updated_at=NOW() WHERE id=$1", order_id)
+            await notify_admins(f"⚠️ Для товара {digital_order['product_key']} не загружен PDF. Отправьте файл с подписью /setpdf {digital_order['product_key']}.")
+            return False
+        try:
+            user_id = int(digital_order["user_id"])
+            await bot.send_document(
+                user_id, product_file_id,
+                caption=f"✅ Оплата подтверждена!\n\n{digital_order['product_name']}\nЗаказ №{order_id}\n\nСпасибо за покупку DIGITAL AI."
+            )
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    await conn.execute("UPDATE store_orders SET status='done',delivery_note='PDF автоматически отправлен в Telegram',updated_at=NOW() WHERE id=$1", order_id)
+                    await conn.execute("INSERT INTO store_order_status_history(order_id,status) VALUES($1,'done')", order_id)
+                    await reward_referrer(conn, user_id, order_id)
+                    await award_loyalty_for_order(conn, user_id, order_id, int(digital_order["total_amount"] or 0))
+                    await conn.execute("INSERT INTO user_notifications(user_id,title,body) VALUES($1,$2,$3)", user_id, "📘 Цифровой товар выдан", f"{digital_order['product_name']} отправлен в Telegram.")
+            return True
+        except Exception:
+            logging.exception("Digital PDF delivery failed for order %s", order_id)
+            await notify_admins(f"⚠️ Не удалось отправить PDF по заказу №{order_id}. Проверьте файл товара.")
+            return False
+
     payload = None
     user_id = None
     shortage = False
@@ -163,40 +202,6 @@ async def fulfill_paid_order(order_id: int):
                     """, int(order['user_id']),
                         f"VIP-аккаунт активирован до {vip_until:%d.%m.%Y %H:%M UTC}.")
                 return True
-            if order['product_key'] in DIGITAL_PRODUCTS:
-                product_file_id = await conn.fetchval(
-                    "SELECT file_id FROM digital_product_files WHERE product_key=$1",
-                    order['product_key']
-                )
-                user_id = int(order['user_id'])
-                if not product_file_id:
-                    await conn.execute("UPDATE store_orders SET status='processing', updated_at=NOW() WHERE id=$1", order_id)
-                    missing_file = True
-                else:
-                    missing_file = False
-            else:
-                missing_file = False
-            if order['product_key'] in DIGITAL_PRODUCTS:
-                if missing_file:
-                    await notify_admins(f"⚠️ Для товара {order['product_key']} не загружен PDF. Отправьте файл с подписью /setpdf {order['product_key']}.")
-                    return False
-                try:
-                    await bot.send_document(
-                        user_id, product_file_id,
-                        caption=f"✅ Оплата подтверждена!\n\n{order['product_name']}\nЗаказ №{order_id}\n\nСпасибо за покупку DIGITAL AI."
-                    )
-                    async with pool.acquire() as conn:
-                        async with conn.transaction():
-                            await conn.execute("UPDATE store_orders SET status='done', delivery_note='PDF автоматически отправлен в Telegram', updated_at=NOW() WHERE id=$1", order_id)
-                            await conn.execute("INSERT INTO store_order_status_history(order_id,status) VALUES($1,'done')", order_id)
-                            await reward_referrer(conn, user_id, order_id)
-                            await award_loyalty_for_order(conn, user_id, order_id, int(order['total_amount'] or 0))
-                            await conn.execute("INSERT INTO user_notifications(user_id,title,body) VALUES($1,$2,$3)", user_id, "📘 Цифровой товар выдан", f"{order['product_name']} отправлен в Telegram.")
-                    return True
-                except Exception:
-                    logging.exception("Digital PDF delivery failed for order %s", order_id)
-                    await notify_admins(f"⚠️ Не удалось отправить PDF по заказу №{order_id}. Проверьте файл товара.")
-                    return False
             if order['product_key'] != 'codex':
                 return False
             existing = await conn.fetchrow(
@@ -3780,7 +3785,7 @@ async def receipt_reject(callback: CallbackQuery):
                   AND payment_method = 'bank'
                   AND status = 'new'
                   AND receipt_file_id IS NOT NULL
-                RETURNING user_id, product_name, quantity, total_amount
+                RETURNING user_id, product_name, product_key, quantity, total_amount
             """, order_id)
 
             if row:
@@ -3788,7 +3793,8 @@ async def receipt_reject(callback: CallbackQuery):
                     INSERT INTO store_order_status_history (order_id, status)
                     VALUES ($1, 'cancelled')
                 """, order_id)
-                await conn.execute("UPDATE product_inventory SET stock=stock+$1, updated_at=NOW() WHERE product_key='codex'", row["quantity"])
+                if row["product_key"] == "codex":
+                    await conn.execute("UPDATE product_inventory SET stock=stock+$1, updated_at=NOW() WHERE product_key='codex'", row["quantity"])
 
     if not row:
         await callback.message.answer("Чек уже обработан или заказ не найден.")
