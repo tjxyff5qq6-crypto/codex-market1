@@ -1456,9 +1456,9 @@ function renderTopupPayment(result){
  const intro=document.createElement("div");
  intro.textContent="Заявка №"+result.transaction_id+" · переведи "+money(result.amount)+" ₽:";
  root.append(intro);
- const cancel=document.createElement("button");cancel.className="secondary topup-cancel-button";cancel.textContent="✖ Отменить заявку";
+ const cancel=document.createElement("button");cancel.className="secondary topup-cancel-button";cancel.textContent="✖ Отменить пополнение";
  cancel.addEventListener("click",async()=>{
-  if(!confirm("Отменить заявку на пополнение №"+result.transaction_id+"?"))return;
+  if(!confirm("Отменить пополнение №"+result.transaction_id+"?"))return;
   cancel.disabled=true;cancel.textContent="Отменяем…";
   try{
    await api("/miniapp/balance/topup/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,transaction_id:Number(result.transaction_id)})});
@@ -1467,7 +1467,7 @@ function renderTopupPayment(result){
    $("#customTopupButton").disabled=false;
    await loadData(true);
   }catch(e){
-   cancel.disabled=false;cancel.textContent="✖ Отменить заявку";
+   cancel.disabled=false;cancel.textContent="✖ Отменить пополнение";
    alert(e.message==="topup_not_pending"?"Заявка уже обработана или чек отправлен. Отмена недоступна.":"Не удалось отменить заявку: "+e.message);
   }
  });
