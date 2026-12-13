@@ -125,6 +125,35 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .pass-claim-btn:disabled{opacity:.55;background:#34313e;border-color:#ffffff10;color:var(--muted)}
 .pass-promo-code{width:100%;margin:0;padding:5px 2px;border-radius:6px;background:#7f61c522;border:1px solid #b99aff55;color:#e6d9ff;font-size:8px;font-weight:800;letter-spacing:.2px;overflow-wrap:anywhere}
 .premium-track .pass-claim-btn{background:#765523;border-color:#e1b75b66;color:#fff2d3}
+.pass-track-block{position:relative;box-shadow:0 12px 28px #0003,inset 0 1px 0 #ffffff08}
+.pass-track-block.free-track{background:radial-gradient(ellipse at 50% 0%,#6f55a522,transparent 58%),linear-gradient(145deg,#1b1929,#11111b)}
+.pass-track-block.premium-track{background:radial-gradient(ellipse at 50% 0%,#d4a34b24,transparent 58%),linear-gradient(145deg,#302416,#17141b);box-shadow:0 12px 30px #0004,inset 0 1px 0 #ffe2a51a}
+.pass-track-title>span{display:flex;align-items:center;gap:7px}
+.free-track .pass-track-title>span:before{content:"";width:7px;height:7px;border-radius:50%;background:#b99ae8;box-shadow:0 0 10px #b99ae8}
+.premium-track .pass-track-title>span:before{content:"";width:7px;height:7px;border-radius:50%;background:#f0c66f;box-shadow:0 0 11px #f0c66f}
+.pass-track-title small{padding:5px 8px;border:1px solid #ffffff12;border-radius:20px;background:#ffffff08}
+.premium-track .pass-track-title small{border-color:#d6ad5b35;background:#e3b95b0d;color:#e6c987}
+.pass-level-card{min-height:137px;border-radius:14px;padding:9px;background:linear-gradient(155deg,#292638,#1b1926);box-shadow:0 5px 13px #0003,inset 0 1px 0 #ffffff0b;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.pass-level-card:before{content:"";position:absolute;left:9px;right:9px;top:0;height:2px;border-radius:0 0 5px 5px;background:linear-gradient(90deg,transparent,#b99ae8,transparent);opacity:.35}
+.premium-track .pass-level-card{background:linear-gradient(155deg,#382d20,#211c19);box-shadow:0 5px 13px #0004,inset 0 1px 0 #ffe7b20b}
+.premium-track .pass-level-card:before{background:linear-gradient(90deg,transparent,#e7bf70,transparent);opacity:.55}
+.pass-level-card.is-current{z-index:1;box-shadow:0 0 0 2px #b99ae8,0 0 22px #a77be955,0 8px 20px #0005;transform:translateY(-2px)}
+.premium-track .pass-level-card.is-current{box-shadow:0 0 0 2px #e2bc70,0 0 24px #d9a94b55,0 8px 20px #0005}
+.pass-level-card.is-unlocked{background:linear-gradient(155deg,#26352d,#1b2421);border-color:#638b70}
+.premium-track .pass-level-card.is-unlocked{background:linear-gradient(155deg,#45351f,#292117);border-color:#b38b4b}
+.pass-level-card.is-claimed{border-color:#65bd8a;box-shadow:inset 0 0 0 1px #65bd8a22}
+.premium-track .pass-level-card.is-claimed{border-color:#e1bd70;box-shadow:inset 0 0 0 1px #e1bd7022}
+.pass-level-top{min-height:20px}
+.pass-level-number{letter-spacing:.3px}
+.pass-level-reward{min-height:72px;border-radius:11px;background:radial-gradient(circle at 50% 0%,#9b7bd52b,transparent 72%),linear-gradient(145deg,#302b40,#211f2d);box-shadow:inset 0 1px 0 #ffffff12}
+.pass-reward-icon{width:32px;height:32px;border-radius:11px;font-size:18px;box-shadow:inset 0 1px 0 #ffffff24,0 3px 9px #0003}
+.pass-reward-coins .pass-reward-icon{box-shadow:inset 0 1px 0 #ffe8a855,0 0 13px #d9b65b22}
+.pass-reward-rubles .pass-reward-icon{box-shadow:inset 0 1px 0 #b5ffdb55,0 0 13px #5be0a522}
+.pass-reward-promo .pass-reward-icon{box-shadow:inset 0 1px 0 #e3d5ff55,0 0 13px #b99aff22}
+.pass-reward-product .pass-reward-icon{box-shadow:inset 0 1px 0 #c6e6ff55,0 0 13px #70baff22}
+.premium-track .pass-level-reward{background:radial-gradient(circle at 50% 0%,#f4d28a2b,transparent 72%),linear-gradient(145deg,#49381f,#30271d);box-shadow:inset 0 1px 0 #ffe7b52b}
+.pass-level-state{font-weight:700;letter-spacing:.05px}
+.pass-claim-btn{min-height:27px;box-shadow:0 3px 9px #0003}
 .pass-premium-buy{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;padding-top:11px;border-top:1px solid #66502e}
 .pass-premium-buy strong{font-size:12px}
 .pass-premium-buy .note{font-size:10px;margin-top:3px}
@@ -551,7 +580,7 @@ async function loadDigitalPass(){
     const unlocked=Number(p.level||1)>=level;
     const current=Number(p.level||1)===level;
     const card=document.createElement("div");
-    card.className="pass-level-card "+(unlocked?"is-unlocked":"is-locked")+(current?" is-current":"");
+    card.className="pass-level-card "+(unlocked?"is-unlocked":"is-locked")+(current?" is-current":"")+(item.claimed?" is-claimed":"");
     const top=document.createElement("div");top.className="pass-level-top";
     const num=document.createElement("span");num.className="pass-level-number";num.textContent="УР. "+level;
     const state=document.createElement("span");state.textContent=unlocked?"✓":"🔒";
