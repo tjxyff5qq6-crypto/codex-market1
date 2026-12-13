@@ -465,6 +465,7 @@ input,textarea,select{accent-color:#78baf0}
 #topupModalBackdrop{position:fixed;inset:0;z-index:999;background:rgba(2,8,16,.78);touch-action:none;overscroll-behavior:contain}
 html.topup-modal-open,body.topup-modal-open{overflow:hidden!important;overscroll-behavior:none!important;touch-action:none!important}
 #profileTopupResult:has(.topup-bank-card){z-index:1000!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch}
+#profileTopupResult:has(.topup-bank-card) .topup-cancel-button{position:sticky;bottom:0;z-index:3;box-shadow:0 -8px 18px rgba(8,20,32,.9)}
 .topup-cancel-button{width:100%;margin-top:10px!important;border:1px solid #8b4652!important;background:linear-gradient(145deg,#48232d,#2a1820)!important;color:#ffd0d5!important}
 .topup-cancel-button:disabled{opacity:.55}
 /* Top-up requisites open as a centered modal instead of extending the profile page */
