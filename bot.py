@@ -5730,10 +5730,21 @@ async def telegram_webhook(request):
         update.event_type
     )
 
-    event_user = update.event_from_user
+    # aiogram Update не содержит event_from_user.
+    # Получаем объект события по event_type и извлекаем отправителя безопасно.
+    event_type = getattr(update, "event_type", None)
+    event = getattr(update, event_type, None) if event_type else None
+    event_user = (
+        getattr(event, "from_user", None)
+        or getattr(event, "user", None)
+    )
+
     if event_user and event_user.id not in ADMIN_IDS:
         async with pool.acquire() as conn:
-            blocked = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM blocked_users WHERE user_id=$1)", event_user.id)
+            blocked = await conn.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM blocked_users WHERE user_id=$1)",
+                event_user.id
+            )
         if blocked:
             return web.Response(text="OK")
     await dp.feed_update(bot, update)
