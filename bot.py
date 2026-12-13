@@ -5497,7 +5497,7 @@ async def miniapp_digital_product_order_api(request):
                     return web.json_response({"ok": False, "error": "insufficient_balance", "balance": int(bal or 0), "total": item["price"]}, status=409)
                 order_id = await conn.fetchval(
                     """INSERT INTO store_orders(user_id,product_key,product_name,status,payment_method,paid_at,quantity,subtotal_amount,discount_amount,total_amount)
-                       VALUES($1,$2,$3,'new','balance',NOW(),1,$4,0,$4) RETURNING id""",
+                       VALUES($1,$2,$3,'new','balance',NOW(),1,$4::BIGINT,0,$4::BIGINT) RETURNING id""",
                     user_id, key, item["name"], item["price"]
                 )
                 await conn.execute(
@@ -5508,7 +5508,7 @@ async def miniapp_digital_product_order_api(request):
             else:
                 order_id = await conn.fetchval(
                     """INSERT INTO store_orders(user_id,product_key,product_name,payment_method,quantity,subtotal_amount,discount_amount,total_amount)
-                       VALUES($1,$2,$3,'bank',1,$4,0,$4) RETURNING id""",
+                       VALUES($1,$2,$3,'bank',1,$4::BIGINT,0,$4::BIGINT) RETURNING id""",
                     user_id, key, item["name"], item["price"]
                 )
             await conn.execute("INSERT INTO miniapp_idempotency_keys(user_id,idempotency_key,order_id) VALUES($1,$2,$3)", user_id, idem, order_id)
