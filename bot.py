@@ -720,7 +720,7 @@ async def init_db():
                     DROP CONSTRAINT IF EXISTS balance_transactions_status_check
                 """)
                 await conn.execute("""
-                    DO $
+                    DO $migration$
                     BEGIN
                         IF NOT EXISTS (
                             SELECT 1 FROM pg_constraint
@@ -732,7 +732,7 @@ async def init_db():
                             CHECK (status IN ('pending', 'completed', 'rejected', 'cancelled'));
                         END IF;
                     END
-                    $
+                    $migration$
                 """)
                 await conn.execute("""
                     ALTER TABLE balance_transactions
