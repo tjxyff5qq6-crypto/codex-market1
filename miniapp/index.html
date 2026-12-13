@@ -77,7 +77,7 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 <p class="note">Оплата с внутреннего баланса или банковским переводом. Все заказы сохраняются в личном кабинете.</p>
 </div>
 <div id="shopReviewsPane" class="hidden"><div class="card"><div class="eyebrow">ОТЗЫВЫ ПОКУПАТЕЛЕЙ</div><div class="name">Мнение клиентов DIGITAL AI</div><div id="shopReviewsList" class="order-meta">Загрузка отзывов…</div></div></div>
-<div id="shopAdminPane" class="hidden"><div class="card"><div class="eyebrow">DIGITAL AI · ADMIN</div><div class="name">Центр управления</div><p class="note">Аналитика, состояние сервиса и инструменты магазина.</p><div class="admin-tabs"><button class="admin-tab active" data-admin-tab="tools">Инструменты</button><button class="admin-tab" data-admin-tab="analytics">Аналитика</button><button class="admin-tab" data-admin-tab="system">Система</button></div></div><div id="adminToolsPane" class="admin-panel"><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div class="section">Отзывы на модерации</div><button class="secondary" id="refreshPendingReviews" style="width:auto;margin:0;padding:8px 10px">↻</button></div><div id="pendingReviewsList" class="order-meta">Загружаем отзывы…</div></div><div id="adminToolsContainer"></div></div><div id="adminAnalyticsPane" class="admin-panel hidden"><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div class="section">Продажи и выручка</div><button class="secondary" id="refreshAnalytics" style="width:auto;margin:0;padding:8px 10px">↻</button></div><div id="analyticsSales" class="stat-grid"><div class="empty">Загружаем…</div></div><div class="section">Заказы и клиенты</div><div id="analyticsOrders"></div><div class="section">Баланс и лояльность</div><div id="analyticsLoyalty"></div><div class="section">Промокоды, отзывы и кейсы</div><div id="analyticsEngagement"></div></div><div class="card"><div class="section">Настройки магазина</div><label class="field-label" for="adminPrice">ЦЕНА CODEX ЗА 1 ШТ., ₽</label><input id="adminPrice" type="number" min="1" max="1000000" step="1" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px"><label class="admin-line"><span>Продажи включены</span><input id="adminSalesEnabled" type="checkbox" style="width:20px;height:20px"></label><button class="cta" id="saveAdminSettings">Сохранить настройки</button><div id="adminSettingsResult" class="note"></div></div></div><div id="adminSystemPane" class="admin-panel hidden"><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div class="section">Мониторинг в реальном времени</div><button class="secondary" id="refreshSystem" style="width:auto;margin:0;padding:8px 10px">↻</button></div><div id="systemStatus" class="stat-grid"><div class="empty">Проверяем…</div></div><div id="systemDetails"></div><div class="note" id="systemCheckedAt">Проверка ещё не выполнена.</div></div></div></div>
+<div id="shopAdminPane" class="hidden"><div class="card"><div class="eyebrow">DIGITAL AI · ADMIN</div><div class="name">Центр управления</div><p class="note">Аналитика, состояние сервиса и инструменты магазина.</p><div class="admin-tabs"><button class="admin-tab active" data-admin-tab="tools">Инструменты</button><button class="admin-tab" data-admin-tab="analytics">Аналитика</button><button class="admin-tab" data-admin-tab="system">Система</button></div></div><div id="adminToolsPane" class="admin-panel"><div id="adminManagementCard" class="card hidden"><div class="section">👑 Управление администраторами</div><p class="note">Добавляй сотрудников по Telegram ID. Только главный администратор может менять этот список.</p><input id="newAdminId" type="text" inputmode="numeric" placeholder="Telegram ID нового администратора" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 10px"><button class="cta" id="addAdminButton">Добавить администратора</button><div id="adminManagementResult" class="note"></div><div class="section">Действующие администраторы</div><div id="adminUsersList" class="order-meta">Загрузка списка…</div></div><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div class="section">Отзывы на модерации</div><button class="secondary" id="refreshPendingReviews" style="width:auto;margin:0;padding:8px 10px">↻</button></div><div id="pendingReviewsList" class="order-meta">Загружаем отзывы…</div></div><div id="adminToolsContainer"></div></div><div id="adminAnalyticsPane" class="admin-panel hidden"><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div class="section">Продажи и выручка</div><button class="secondary" id="refreshAnalytics" style="width:auto;margin:0;padding:8px 10px">↻</button></div><div id="analyticsSales" class="stat-grid"><div class="empty">Загружаем…</div></div><div class="section">Заказы и клиенты</div><div id="analyticsOrders"></div><div class="section">Баланс и лояльность</div><div id="analyticsLoyalty"></div><div class="section">Промокоды, отзывы и кейсы</div><div id="analyticsEngagement"></div></div><div class="card"><div class="section">Настройки магазина</div><label class="field-label" for="adminPrice">ЦЕНА CODEX ЗА 1 ШТ., ₽</label><input id="adminPrice" type="number" min="1" max="1000000" step="1" style="width:100%;background:#11101b;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--text);margin:7px 0 12px"><label class="admin-line"><span>Продажи включены</span><input id="adminSalesEnabled" type="checkbox" style="width:20px;height:20px"></label><button class="cta" id="saveAdminSettings">Сохранить настройки</button><div id="adminSettingsResult" class="note"></div></div></div><div id="adminSystemPane" class="admin-panel hidden"><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div class="section">Мониторинг в реальном времени</div><button class="secondary" id="refreshSystem" style="width:auto;margin:0;padding:8px 10px">↻</button></div><div id="systemStatus" class="stat-grid"><div class="empty">Проверяем…</div></div><div id="systemDetails"></div><div class="note" id="systemCheckedAt">Проверка ещё не выполнена.</div></div></div></div>
 <div id="adminTokenImport" class="card hidden">
 <div class="eyebrow">ADMIN · ЗАЩИЩЁННЫЙ ИМПОРТ</div>
 <div class="section">Загрузка токенов Codex</div>
@@ -363,6 +363,7 @@ async function loadData(){
     $("#adminOffers").classList.toggle("hidden",!data.is_admin);
     $("#adminPaidCaseControl").classList.toggle("hidden",!data.is_admin);
     $("#adminShopTab").classList.toggle("hidden",!data.is_admin);
+    $("#adminManagementCard").classList.toggle("hidden",!data.is_owner);
     if(data.is_admin){["adminTokenImport","adminBalanceCredit","adminOffers","adminBroadcast","adminPaidCaseControl"].forEach(id=>$("#adminToolsContainer").append($("#"+id)));}
     balance=data.balance;
     pointsAvailable=Number(data.loyalty_points||0);
@@ -722,6 +723,33 @@ setInterval(()=>{if(activePage==="support"&&activeSupportTicket)loadSupportChat(
 
 
 
+async function loadAdminUsers(){
+ const root=$("#adminUsersList");if(!root)return;root.textContent="Загружаем список…";
+ try{const data=await api("/miniapp/admin/users?initData="+encodeURIComponent(tg.initData));root.replaceChildren();
+  if(!data.admins.length){root.textContent="Администраторов пока нет.";return;}
+  data.admins.forEach(admin=>{
+   const row=document.createElement("div");row.className="admin-line";
+   const info=document.createElement("div");info.style.minWidth="0";
+   const name=document.createElement("strong");name.textContent=admin.label+(admin.role==="owner"?" · Главный":" · Администратор");
+   const id=document.createElement("small");id.style.display="block";id.style.color="var(--muted)";id.textContent="ID: "+admin.user_id;
+   info.append(name,id);row.append(info);
+   if(admin.role!=="owner"){
+    const remove=document.createElement("button");remove.className="secondary";remove.textContent="Удалить";remove.style.width="auto";remove.style.padding="8px 10px";
+    remove.addEventListener("click",async()=>{if(!confirm("Снять права администратора у ID "+admin.user_id+"?"))return;remove.disabled=true;try{await api("/miniapp/admin/users/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"remove",user_id:admin.user_id})});await loadAdminUsers();}catch(e){remove.disabled=false;alert("Не удалось удалить администратора: "+e.message);}});
+    row.append(remove);
+   }
+   root.append(row);
+  });
+ }catch(e){root.textContent="Не удалось загрузить список: "+e.message;}
+}
+$("#addAdminButton").addEventListener("click",async()=>{
+ const input=$("#newAdminId"),out=$("#adminManagementResult"),btn=$("#addAdminButton"),userId=input.value.trim();
+ if(!/^\d{5,20}$/.test(userId)){out.textContent="Введи корректный Telegram ID (только цифры).";out.className="note error";return;}
+ btn.disabled=true;out.textContent="Добавляем администратора…";
+ try{await api("/miniapp/admin/users/manage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,action:"add",user_id:Number(userId)})});input.value="";out.textContent="Администратор добавлен.";out.className="note success";await loadAdminUsers();}
+ catch(e){out.textContent="Не удалось добавить: "+e.message;out.className="note error";}
+ finally{btn.disabled=false;}
+});
 async function loadPendingReviews(){
  const root=$("#pendingReviewsList");if(!root)return;root.textContent="Загружаем отзывы…";
  try{const data=await api("/miniapp/admin/reviews");root.replaceChildren();
@@ -764,7 +792,7 @@ async function loadAdminSystem(){
  $("#systemCheckedAt").textContent="Бот: @"+s.bot_username+" · Проверено: "+new Date(s.checked_at).toLocaleTimeString("ru-RU");
  }catch(e){root.textContent="Состояние недоступно: "+e.message;$("#systemDetails").textContent="Проверь Render и подключение к базе данных.";}
 }
-document.querySelectorAll(".admin-tab").forEach(btn=>btn.addEventListener("click",()=>{const tab=btn.dataset.adminTab;document.querySelectorAll(".admin-tab").forEach(x=>x.classList.toggle("active",x===btn));$("#adminToolsPane").classList.toggle("hidden",tab!=="tools");$("#adminAnalyticsPane").classList.toggle("hidden",tab!=="analytics");$("#adminSystemPane").classList.toggle("hidden",tab!=="system");if(tab==="tools")loadPendingReviews();if(tab==="analytics")loadAdminAnalytics();if(tab==="system")loadAdminSystem();}));
+document.querySelectorAll(".admin-tab").forEach(btn=>btn.addEventListener("click",()=>{const tab=btn.dataset.adminTab;document.querySelectorAll(".admin-tab").forEach(x=>x.classList.toggle("active",x===btn));$("#adminToolsPane").classList.toggle("hidden",tab!=="tools");$("#adminAnalyticsPane").classList.toggle("hidden",tab!=="analytics");$("#adminSystemPane").classList.toggle("hidden",tab!=="system");if(tab==="tools"){loadPendingReviews();if(!$("#adminManagementCard").classList.contains("hidden"))loadAdminUsers();}if(tab==="analytics")loadAdminAnalytics();if(tab==="system")loadAdminSystem();}));
 $("#refreshSystem").addEventListener("click",loadAdminSystem);
 $("#refreshPendingReviews").addEventListener("click",loadPendingReviews);
 $("#refreshAnalytics").addEventListener("click",loadAdminAnalytics);
