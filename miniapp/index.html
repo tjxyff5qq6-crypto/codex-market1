@@ -113,9 +113,17 @@ input[type=file]{display:block;width:100%;margin:10px 0;color:var(--muted);font-
 .pass-level-card.is-locked{opacity:.68}
 .pass-level-top{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--muted)}
 .pass-level-number{font-size:14px;font-weight:850;color:var(--text)}
-.pass-level-reward{margin-top:auto;min-height:45px;border-radius:8px;background:#2d293b;padding:7px 5px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:11px;line-height:1.25;font-weight:650}
-.premium-track .pass-level-reward{background:#40321e;color:#f2d69d}
-.pass-level-state{font-size:9px;color:var(--muted);text-align:center}
+.pass-level-reward{margin-top:auto;min-height:66px;border-radius:9px;background:linear-gradient(145deg,#302b40,#242132);padding:7px 5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;font-size:10px;line-height:1.2;font-weight:750;border:1px solid #ffffff0c}
+.pass-reward-icon{width:27px;height:27px;display:grid;place-items:center;border-radius:9px;background:#ffffff10;font-size:16px;box-shadow:inset 0 1px 0 #ffffff18}
+.pass-reward-coins .pass-reward-icon{background:#b18a3028;border:1px solid #d9b65b44}
+.pass-reward-rubles .pass-reward-icon{background:#32a87924;border:1px solid #5be0a544}
+.pass-reward-promo .pass-reward-icon{background:#7f61c52b;border:1px solid #b99aff55}
+.pass-reward-product .pass-reward-icon{background:#3879bd2b;border:1px solid #70baff55}
+.premium-track .pass-level-reward{background:linear-gradient(145deg,#49381f,#30271d);color:#f5dca7;border-color:#d7ac5540}
+.pass-level-state{font-size:9px;color:var(--muted);text-align:center;min-height:12px}
+.pass-claim-btn{width:100%;margin:0;padding:6px 3px;border-radius:7px;font-size:9px;font-weight:800;background:#554274;color:#fff;border:1px solid #a98bd455}
+.pass-claim-btn:disabled{opacity:.55;background:#34313e;border-color:#ffffff10;color:var(--muted)}
+.premium-track .pass-claim-btn{background:#765523;border-color:#e1b75b66;color:#fff2d3}
 .pass-premium-buy{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;padding-top:11px;border-top:1px solid #66502e}
 .pass-premium-buy strong{font-size:12px}
 .pass-premium-buy .note{font-size:10px;margin-top:3px}
@@ -518,8 +526,24 @@ async function loadDigitalPass(){
   renderTasks(premiumTasks,true);
   $("#passPremiumStatus").textContent=p.premium_unlocked?"⭐ Premium Pass активирован до конца сезона.":"Откроет вторую линейку на весь сезон, включая уже достигнутые уровни.";
   $("#passPremiumTrackLabel").textContent=p.premium_unlocked?"Премиум открыт":"Доступ после покупки · 399 ₽";
-  $("#passPremiumButton").textContent=p.premium_unlocked?"Premium активен":"Открыть за 399 ₽";
-  $("#passPremiumButton").disabled=true;
+  const premiumButton=$("#passPremiumButton");
+  premiumButton.textContent=p.premium_unlocked?"✓ Premium активен":"Открыть за 399 ₽";
+  premiumButton.disabled=!!p.premium_unlocked;
+  premiumButton.onclick=async()=>{
+   if(p.premium_unlocked)return;
+   if(Number(data.wallet_balance||0)<399){message.textContent="На основном балансе не хватает средств. Нужно 399 ₽.";return;}
+   if(!window.confirm("Открыть PREMIUM PASS за 399 ₽ с основного баланса?"))return;
+   premiumButton.disabled=true;premiumButton.textContent="Покупаем…";
+   try{
+    const result=await api("/miniapp/pass/premium/purchase",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData})});
+    message.textContent="👑 PREMIUM PASS открыт! Все 30 премиальных наград теперь доступны по мере прохождения уровней.";
+    await loadDigitalPass();
+    if(typeof loadData==="function")await loadData();
+   }catch(e){
+    message.textContent=e.message==="insufficient_balance"?"Недостаточно средств на основном балансе.":("Не удалось открыть Premium: "+e.message);
+    premiumButton.disabled=false;premiumButton.textContent="Открыть за 399 ₽";
+   }
+  };
   const renderTrack=(containerId,isPremium)=>{
    const root=$("#"+containerId);root.replaceChildren();
    for(let level=1;level<=30;level++){
@@ -531,11 +555,33 @@ async function loadDigitalPass(){
     const num=document.createElement("span");num.className="pass-level-number";num.textContent="УР. "+level;
     const state=document.createElement("span");state.textContent=unlocked?"✓":"🔒";
     top.append(num,state);
-    const reward=document.createElement("div");reward.className="pass-level-reward";
-    reward.textContent=isPremium?"PREMIUM":"FREE";
+    const item=(data.rewards?.[isPremium?"premium":"free"]||[])[level-1]||{};
+    const reward=document.createElement("div");reward.className="pass-level-reward pass-reward-"+(item.type||"coins");
+    const rewardIcon=document.createElement("span");rewardIcon.className="pass-reward-icon";rewardIcon.textContent=item.icon||"🎁";
+    const rewardLabel=document.createElement("span");rewardLabel.textContent=item.label||"Награда";
+    reward.append(rewardIcon,rewardLabel);
     const status=document.createElement("div");status.className="pass-level-state";
-    status.textContent=unlocked?(isPremium&&!p.premium_unlocked?"Уровень открыт · нужен Premium":"Уровень доступен"):"Нужно "+level+" ур.";
-    card.append(top,reward,status);root.append(card);
+    const canClaim=unlocked&&(!isPremium||p.premium_unlocked)&&!item.claimed;
+    status.textContent=item.claimed?"Получено":(item.pending?"Отправляем…":(!unlocked?"Нужно "+level+" ур.":(isPremium&&!p.premium_unlocked?"Нужен Premium":"Награда доступна")));
+    const claim=document.createElement("button");claim.className="pass-claim-btn";
+    claim.textContent=item.claimed?"✓ Получено":(item.pending?"Повторить выдачу":"Забрать");
+    claim.disabled=!canClaim&&!item.pending;
+    claim.addEventListener("click",async()=>{
+     claim.disabled=true;claim.textContent="Выдаём…";
+     try{
+      const result=await api("/miniapp/pass/reward/claim",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:tg.initData,track:isPremium?"premium":"free",level})});
+      if(result.promo_code)message.textContent="🎟️ Твой промокод: "+result.promo_code+" · Скопируй его и примени при покупке.";
+      else if(result.type==="product")message.textContent="📦 Цифровой товар отправлен в чат с ботом.";
+      else if(result.type==="rubles")message.textContent="💰 "+result.label+" зачислено на основной баланс.";
+      else if(result.type==="coins")message.textContent="🪙 "+result.label+" начислено в DIGITAL AI CLUB.";
+      await loadDigitalPass();
+     }catch(e){
+      const errors={level_locked:"Этот уровень ещё не открыт.",premium_locked:"Сначала открой PREMIUM PASS.",reward_file_unavailable:"Файл награды пока не загружен. Попробуй позже.",reward_delivery_pending:"Не удалось отправить PDF. Нажми «Повторить выдачу».",season_not_active:"Сейчас нет активного сезона."};
+      message.textContent=errors[e.message]||("Не удалось получить награду: "+e.message);
+      claim.disabled=false;claim.textContent="Повторить";
+     }
+    });
+    card.append(top,reward,status,claim);root.append(card);
    }
    const currentCard=root.querySelector(".is-current");
    if(currentCard&&containerId==="passFreeTrack")currentCard.scrollIntoView({block:"nearest",inline:"center",behavior:"smooth"});
